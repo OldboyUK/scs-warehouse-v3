@@ -125,6 +125,21 @@
         </label>
       </div>
       <p class="sch-duration" id="editorDuration"></p>
+      <div class="sch-recur" id="editorRecur" hidden>
+        <label class="sch-recur-toggle" for="editorRecurOn">
+          <input id="editorRecurOn" type="checkbox" />
+          Would you like to set up a recurring production run?
+        </label>
+        <div class="sch-recur-fields" id="editorRecurFields" hidden>
+          <label class="sch-question" for="editorRecurEvery">How often should this production run repeat?
+            <select id="editorRecurEvery"></select>
+          </label>
+          <label class="sch-question" for="editorRecurUntil">Repeat until (last production date)
+            <input id="editorRecurUntil" type="date" />
+          </label>
+          <p class="sch-recur-count" id="editorRecurCount" hidden></p>
+        </div>
+      </div>
       <label id="editorColourLabel">Colour</label>
       <div class="sch-swatches" id="editorSwatches" role="listbox" aria-labelledby="editorColourLabel"></div>
       <p class="sch-status" id="editorStatus" aria-live="polite"></p>

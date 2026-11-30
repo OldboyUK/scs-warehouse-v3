@@ -306,6 +306,42 @@ const clampedCip = scheduleData.updateBlock(cipBlock.id, { category: 'bibs', lan
 assert.strictEqual(clampedCip.category, 'bibs');
 assert.strictEqual(clampedCip.laneSpan, 2);
 
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 2, '2027-03-31'), [
+  '2026-12-07',
+  '2026-12-21',
+  '2027-01-04',
+  '2027-01-18',
+  '2027-02-01',
+  '2027-02-15',
+  '2027-03-01',
+  '2027-03-15',
+  '2027-03-29'
+]);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 1, '2026-12-28'), [
+  '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'
+]);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 20, '2027-04-26'), [
+  '2026-12-07', '2027-04-26'
+]);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 20, '2027-04-25'), ['2026-12-07']);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 2, '2026-12-20'), ['2026-12-07']);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 2, '2026-12-21'), ['2026-12-07', '2026-12-21']);
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 2, '2026-12-06'), []);
+assert.strictEqual(scheduleData.recurrenceDates('2026-12-07', 0, '2027-03-31'), null);
+assert.strictEqual(scheduleData.recurrenceDates('2026-12-07', 21, '2027-03-31'), null);
+assert.strictEqual(scheduleData.recurrenceDates('2026-01-05', 1, '2031-06-01'), null);
+assert.strictEqual(scheduleData.blockDate('2026-12-07', 'wednesday'), '2026-12-09');
+assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-09', 2, '2027-01-06'), [
+  '2026-12-09', '2026-12-23', '2027-01-06'
+]);
+var yearEnd = scheduleData.productionInfo('2026-12-28');
+var nextYear = scheduleData.productionInfo('2027-01-04');
+assert.strictEqual(yearEnd.year, 2027);
+assert.strictEqual(yearEnd.week, 1);
+assert.strictEqual(nextYear.year, 2027);
+assert.strictEqual(nextYear.week, 2);
+assert.strictEqual(scheduleData.mondayISO(scheduleData.parseISODate('2027-01-06')), '2027-01-04');
+
 assert.strictEqual(core.sheetShouldWrite(2, 4), true);
 assert.strictEqual(core.sheetShouldWrite(4, 4), true);
 assert.strictEqual(core.sheetShouldWrite(5, 4), false);

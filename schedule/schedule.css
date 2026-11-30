@@ -1317,6 +1317,7 @@
 
 .schedule-app .sch-modal input[type="number"],
 .schedule-app .sch-modal input[type="text"],
+.schedule-app .sch-modal input[type="date"],
 .schedule-app .sch-modal select {
   box-sizing: border-box;
   width: 100%;
@@ -1544,6 +1545,50 @@
 
 .sch-duration {
   margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.sch-recur[hidden],
+.sch-recur-fields[hidden],
+.sch-recur-count[hidden] {
+  display: none !important;
+}
+
+.sch-recur {
+  margin-top: 14px;
+}
+
+.schedule-app .sch-modal label.sch-recur-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-transform: none;
+  color: var(--text);
+}
+
+.sch-recur-toggle input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+}
+
+.sch-recur-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.sch-recur-count {
+  margin: 0;
   color: var(--text-secondary);
   font-size: 0.85rem;
   font-weight: 700;

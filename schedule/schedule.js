@@ -41,6 +41,13 @@
   var editorStart = document.getElementById('editorStart');
   var editorEnd = document.getElementById('editorEnd');
   var editorDuration = document.getElementById('editorDuration');
+  var editorRecur = document.getElementById('editorRecur');
+  var editorRecurOn = document.getElementById('editorRecurOn');
+  var editorRecurFields = document.getElementById('editorRecurFields');
+  var editorRecurEvery = document.getElementById('editorRecurEvery');
+  var editorRecurUntil = document.getElementById('editorRecurUntil');
+  var editorRecurCount = document.getElementById('editorRecurCount');
+  var lastRecurError = '';
   var editorSwatches = document.getElementById('editorSwatches');
   var editorStatus = document.getElementById('editorStatus');
   var editorCustomerList = document.getElementById('editorCustomerList');
@@ -795,9 +802,64 @@
     editorVolume.setAttribute('aria-invalid', problem ? 'true' : 'false');
   }
 
+  function spokenDate(iso) {
+    var date = data.parseISODate(iso);
+    if (!date) return iso;
+    var names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    return names[date.getDay()] + ' ' + date.getDate() + ' ' + MONTHS[date.getMonth()] + ' ' + date.getFullYear();
+  }
+
+  function currentRecurrence() {
+    if (view !== 'production' || editorMode !== 'add' || !editorRecurOn.checked || !draft) return null;
+    var interval = Number(editorRecurEvery.value);
+    if (!Number.isInteger(interval) || interval < 1 || interval > 20) return null;
+    if (!data.parseISODate(editorRecurUntil.value)) return null;
+    return data.recurrenceDates(data.blockDate(draft.weekCommencing, draft.day), interval, editorRecurUntil.value);
+  }
+
+  function recurrenceProblem() {
+    if (view !== 'production' || editorMode !== 'add' || !editorRecurOn.checked) return '';
+    if (!draft) return 'This production run could not be repeated.';
+    var interval = Number(editorRecurEvery.value);
+    if (!Number.isInteger(interval) || interval < 1 || interval > 20) return 'Choose how often this production run should repeat.';
+    if (!data.parseISODate(editorRecurUntil.value)) return 'Choose the last production date.';
+    var dates = currentRecurrence();
+    if (!dates) return 'Choose a nearer cut-off date. One series can create at most 260 bookings.';
+    if (!dates.length) return 'The cut-off date is before this production run.';
+    return '';
+  }
+
+  function updateRecurCount() {
+    var dates = editorRecurOn.checked ? currentRecurrence() : null;
+    if (!dates || !dates.length) {
+      editorRecurCount.hidden = true;
+      editorRecurCount.textContent = '';
+      return;
+    }
+    editorRecurCount.hidden = false;
+    editorRecurCount.textContent = 'This will create ' + dates.length + ' production booking' +
+      (dates.length === 1 ? '' : 's') + ', from ' + spokenDate(dates[0]) + ' to ' + spokenDate(dates[dates.length - 1]) + '.';
+  }
+
+  function syncRecur() {
+    var show = editorMode === 'add' && view === 'production' && editorBlockType !== 'cip';
+    editorRecur.hidden = !show;
+    if (!show) {
+      editorRecurOn.checked = false;
+      editorRecurFields.hidden = true;
+      editorRecurCount.hidden = true;
+    } else {
+      editorRecurFields.hidden = !editorRecurOn.checked;
+    }
+    if (show) {
+      editorConfirm.textContent = editorRecurOn.checked ? 'Create Multiple Production Blocks' : 'Create Production Block';
+    }
+  }
+
   function formReady() {
     if (editorBlockType === 'cip') return true;
     if (view === 'appointments') return String(editorDetails.value || '').trim().length > 0;
+    if (recurrenceProblem()) return false;
     return products.ready() &&
       !!canonicalCustomer(editorCustomer.value) &&
       currentMatch &&
@@ -808,6 +870,11 @@
   }
 
   function refreshSubmit() {
+    var extra = recurrenceProblem();
+    if (extra) showFormError(extra);
+    else if (editorError.textContent === lastRecurError) showFormError('');
+    lastRecurError = extra;
+    updateRecurCount();
     editorConfirm.disabled = !formReady();
   }
 
@@ -1062,6 +1129,79 @@
     };
   }
 
+  function reportSeries(created) {
+    var pending = data.persist('block');
+    var done = function () {
+      var saved = 0;
+      var missed = null;
+      created.forEach(function (block) {
+        var live = data.getBlock(block.id);
+        if (live && Number(live.version) > 0) saved += 1;
+        else if (!missed) missed = block;
+      });
+      if (saved >= created.length) return;
+      var when = missed ? spokenDate(data.blockDate(missed.weekCommencing, missed.day)) : 'The remaining bookings';
+      var detail = saved
+        ? ('Saved ' + saved + ' of ' + created.length + ' recurring bookings. ' + when + ' onwards are still on this computer.')
+        : ('None of the ' + created.length + ' recurring bookings could be saved. They are still on this computer.');
+      data.noteUnsaved(detail);
+    };
+    if (pending && pending.then) pending.then(done, done);
+    else done();
+  }
+
+  function createRecurring(match, volume) {
+    var dates = currentRecurrence();
+    if (!dates || !dates.length) {
+      refreshSubmit();
+      return;
+    }
+    var template = {
+      day: draft.day,
+      category: draft.category,
+      startOffset: Number(editorStart.value),
+      endOffset: Number(editorEnd.value),
+      backgroundColour: selectedColour(),
+      customer: match.customer,
+      product: match.product,
+      liquidCode: match.liquidCode,
+      packingFormat: editorFormat.value,
+      freeText: '',
+      volume: volume,
+      schedule: 'production'
+    };
+    var made = [];
+    for (var i = 0; i < dates.length; i++) {
+      var when = data.parseISODate(dates[i]);
+      var created = data.addBlock(Object.assign({}, template, {
+        weekCommencing: data.mondayISO(when)
+      }));
+      if (!created) {
+        made.forEach(function (block) {
+          data.removeBlock(block.id);
+          var node = blockElement(block.id);
+          if (node) node.remove();
+        });
+        showFormError('The recurring bookings could not be created.');
+        return;
+      }
+      made.push(created);
+      var lane = laneMap[laneKey(created.weekCommencing, created.day, created.category)];
+      if (lane) lane.appendChild(renderBlock(created));
+    }
+    var weeks = {};
+    made.forEach(function (block) { weeks[block.weekCommencing] = true; });
+    Object.keys(weeks).forEach(function (week) {
+      releaseNight(week);
+      paintSaturday(boardFor(week));
+    });
+    paintConflicts();
+    var series = made.slice();
+    draft = null;
+    closeEditor();
+    reportSeries(series);
+  }
+
   function confirmEditor() {
     if (!formReady()) {
       refreshVolumeMessage();
@@ -1091,6 +1231,10 @@
     showFormError('');
     if (editorMode === 'add') {
       if (!draft) return;
+      if (view === 'production' && editorRecurOn.checked) {
+        createRecurring(match, volume);
+        return;
+      }
       var created = data.addBlock({
         day: draft.day,
         category: draft.category,
@@ -1143,6 +1287,7 @@
     editorDelete.tabIndex = adding ? -1 : 0;
     editorDismiss.textContent = adding ? 'Cancel' : 'Back';
     editorConfirm.textContent = adding ? (appointments ? 'Create Appointment' : (blending ? 'Create Blending Booking' : 'Create Production Block')) : 'Save changes';
+    syncRecur();
     editorTitle.textContent = appointments
       ? (adding ? 'Create appointment' : 'Edit appointment')
       : (blending
@@ -1203,6 +1348,9 @@
     };
     editingId = null;
     editorSnapshot = null;
+    editorRecurOn.checked = false;
+    editorRecurEvery.value = '';
+    editorRecurUntil.value = '';
     setEditorMode('add');
     filling = true;
     editorLane.textContent = weekHeading(draft.weekCommencing) + ' · ' + dayLabel(day) + ' · ' + categoryLabel(category);
@@ -1990,6 +2138,24 @@
       });
       editorSwatches.appendChild(swatch);
     });
+
+    editorRecurEvery.innerHTML = '';
+    var recurBlank = document.createElement('option');
+    recurBlank.value = '';
+    recurBlank.textContent = 'Select a frequency';
+    editorRecurEvery.appendChild(recurBlank);
+    for (var every = 1; every <= 20; every++) {
+      var recurOption = document.createElement('option');
+      recurOption.value = String(every);
+      recurOption.textContent = 'Every ' + every + (every === 1 ? ' week' : ' weeks');
+      editorRecurEvery.appendChild(recurOption);
+    }
+    editorRecurOn.addEventListener('change', function () {
+      syncRecur();
+      refreshSubmit();
+    });
+    editorRecurEvery.addEventListener('change', refreshSubmit);
+    editorRecurUntil.addEventListener('change', refreshSubmit);
 
     editorCustomer.addEventListener('input', function () {
       if (filling) return;

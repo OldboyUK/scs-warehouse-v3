@@ -98,6 +98,46 @@
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
   }
 
+  function addDaysISO(iso, days) {
+    var date = parseISODate(iso);
+    if (!date || !Number.isInteger(days)) return '';
+    date.setDate(date.getDate() + days);
+    return dateISO(date);
+  }
+
+  function dayIndex(id) {
+    for (var i = 0; i < DAYS.length; i++) {
+      if (DAYS[i].id === id) return i;
+    }
+    return -1;
+  }
+
+  function blockDate(weekCommencing, day) {
+    var monday = canonicalWeek(weekCommencing);
+    var index = dayIndex(day);
+    if (!monday || index < 0) return '';
+    return addDaysISO(monday, index);
+  }
+
+  // Dates of one production run, including the first day, stepping by whole
+  // weeks. The cut-off date is inclusive. Returns null when the series would
+  // be too long to save in one go.
+  function recurrenceDates(firstDate, intervalWeeks, untilDate) {
+    var first = parseISODate(firstDate);
+    var until = parseISODate(untilDate);
+    var interval = Number(intervalWeeks);
+    if (!first || !until || !Number.isInteger(interval) || interval < 1 || interval > 20) return null;
+    var cursor = dateISO(first);
+    var untilISO = dateISO(until);
+    var dates = [];
+    while (cursor && cursor <= untilISO) {
+      dates.push(cursor);
+      if (dates.length > 260) return null;
+      cursor = addDaysISO(cursor, interval * 7);
+    }
+    return dates;
+  }
+
   function mondayISO(from) {
     var date = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     var weekday = date.getDay();
@@ -444,7 +484,13 @@
   var state = load();
 
   function persist(scope) {
-    queueSync(scope || 'block');
+    return queueSync(scope || 'block') || Promise.resolve();
+  }
+
+  function noteUnsaved(detail) {
+    if (!isDirty()) return;
+    setStatus(pendingStatus(), detail);
+    writeCache(state.loadedYear);
   }
 
   function getState() {
@@ -673,7 +719,7 @@
       }, 700);
       return;
     }
-    flush(scope === 'week' ? 'week' : 'block');
+    return flush(scope === 'week' ? 'week' : 'block');
   }
 
   function snapshot() {
@@ -956,7 +1002,10 @@
         });
       });
     });
-    return chain.then(function () { return all; });
+    return chain.then(function () { return all; }, function (err) {
+      if (err && all.length) err.partialResults = all.slice();
+      throw err;
+    });
   }
 
   function flush(scope) {
@@ -976,7 +1025,8 @@
       handleResults(results, ops);
     }).catch(function (err) {
       if (err && err.auth) return;
-      setStatus(pendingStatus());
+      if (err && err.partialResults) handleResults(err.partialResults);
+      if (isDirty()) setStatus(pendingStatus());
       writeCache(state.loadedYear);
     }).then(function () {
       flights[scope] = null;
@@ -1332,6 +1382,8 @@
     dateISO: dateISO,
     mondayISO: mondayISO,
     parseISODate: parseISODate,
+    blockDate: blockDate,
+    recurrenceDates: recurrenceDates,
     weekNumber: weekNumber,
     productionInfo: productionInfo,
     productionWeeks: productionWeeks,
@@ -1354,6 +1406,7 @@
     updateBlock: updateBlock,
     removeBlock: removeBlock,
     persist: persist,
+    noteUnsaved: noteUnsaved,
     loadYear: loadYear,
     peekYear: peekYear,
     loadedYear: function () { return state.loadedYear; },
