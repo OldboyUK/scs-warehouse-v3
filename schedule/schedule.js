@@ -490,9 +490,12 @@
   }
 
   function categoryIndex(id) {
-    var categories = data.CATEGORIES;
-    for (var i = 0; i < categories.length; i++) {
-      if (categories[i].id === id) return i;
+    var lists = [activeCategories(), data.CATEGORIES, data.BLENDING_CATEGORIES, data.APPOINTMENT_CATEGORIES];
+    for (var list = 0; list < lists.length; list++) {
+      var categories = lists[list];
+      for (var i = 0; i < categories.length; i++) {
+        if (categories[i].id === id) return i;
+      }
     }
     return -1;
   }
@@ -2638,6 +2641,7 @@
     if (!modal.hidden) dismissEditor();
     view = next;
     document.body.classList.toggle('is-blending', view === 'blending');
+    document.body.classList.toggle('is-appointments', view === 'appointments');
     tabProduction.setAttribute('aria-selected', view === 'production' ? 'true' : 'false');
     tabBlending.setAttribute('aria-selected', view === 'blending' ? 'true' : 'false');
     tabAppointments.setAttribute('aria-selected', view === 'appointments' ? 'true' : 'false');

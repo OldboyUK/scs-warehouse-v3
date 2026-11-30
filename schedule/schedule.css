@@ -2140,6 +2140,7 @@ html[data-theme="light"] .schedule-app .sch-recur-toggle input:checked {
   .schedule-app .sch-tab,
   .schedule-app .sch-tab[aria-selected="true"] {
     flex: 1 1 0;
+    top: -3px;
     min-width: 0;
     height: calc(48px * 0.6);
     min-height: calc(48px * 0.6);
@@ -2275,6 +2276,15 @@ html[data-theme="light"] .schedule-app .sch-recur-toggle input:checked {
 
   .sch-cat {
     font-size: 8px;
+  }
+
+  body:not(.is-blending):not(.is-appointments) .prod-text {
+    font-size: 9px;
+  }
+
+  body:not(.is-blending):not(.is-appointments) .prod-placeholder,
+  body:not(.is-blending):not(.is-appointments) .prod-flag {
+    font-size: 7px;
   }
 
   .sch-lane,
