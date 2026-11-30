@@ -222,10 +222,8 @@
 
   function bookingNeedsNight(block) {
     var segments = blockSegments(block);
-    for (var i = 0; i < segments.length; i++) {
-      if (needsNight(segments[i].endOffset)) return true;
-    }
-    return false;
+    if (segments.length !== 1 || segments[0].role !== 'only') return false;
+    return needsNight(segments[0].endOffset);
   }
 
   function mondayISO(from) {

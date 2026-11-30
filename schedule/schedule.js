@@ -78,6 +78,13 @@
   var tabAppointments = document.getElementById('tabAppointments');
   var yearSelect = document.getElementById('yearSelect');
   var weekJump = document.getElementById('weekJump');
+  var weekPrev = document.getElementById('weekPrev');
+  var weekNext = document.getElementById('weekNext');
+  var scheduleKey = document.getElementById('scheduleKey');
+  var keyModal = document.getElementById('keyModal');
+  var keyTitle = document.getElementById('keyTitle');
+  var keyBody = document.getElementById('keyBody');
+  var keyClose = document.getElementById('keyClose');
   var currentWeek = document.getElementById('currentWeek');
   var mainMenu = document.getElementById('mainMenu');
   var leaveMenu = document.getElementById('leaveMenu');
@@ -501,8 +508,13 @@
     });
     var start = Math.max(0, categoryIndex(block.category));
     var count = block.laneSpan || 1;
-    span.style.gridColumn = (2 + dayIndex * laneCount() + start) + ' / span ' + count;
-    span.style.gridRow = '3';
+    if (stackedDays()) {
+      span.style.gridColumn = (2 + start) + ' / span ' + count;
+      span.style.gridRow = String(dayBand(dayIndex) + 2);
+    } else {
+      span.style.gridColumn = (2 + dayIndex * laneCount() + start) + ' / span ' + count;
+      span.style.gridRow = '3';
+    }
     span.dataset.week = block.weekCommencing;
     span.dataset.day = block.day;
     span.dataset.category = block.category;
@@ -529,6 +541,104 @@
     return node;
   }
 
+  function stackedDays() {
+    return window.matchMedia('(max-width: 800px)').matches;
+  }
+
+  function dayBand(dayIndex) {
+    return 1 + dayIndex * 5;
+  }
+
+  function dayIndexFor(id) {
+    for (var i = 0; i < data.DAYS.length; i++) {
+      if (data.DAYS[i].id === id) return i;
+    }
+    return 0;
+  }
+
+  function buildTimeColumn(dayId, copy) {
+    var time = el('sch-time' + (copy ? ' sch-time-copy' : ''));
+    time.dataset.day = dayId;
+    for (var hour = 0; hour < 24; hour++) {
+      var tick = el('sch-tick', hour === 0 ? '' : data.minutesToLabel(hour * 60));
+      if (hour >= data.DAY_HOURS) tick.classList.add('is-overnight');
+      tick.style.top = 'calc(var(--sch-hour) * ' + hour + ')';
+      time.appendChild(tick);
+    }
+    return time;
+  }
+
+  function placeGrid(target) {
+    var stacked = stackedDays();
+    var lanes = laneCount();
+    var corner = target.querySelector('.sch-corner:not(.sch-corner-copy)');
+    if (corner) {
+      corner.style.gridColumn = '1';
+      corner.style.gridRow = '1 / span 2';
+    }
+    var copies = target.querySelectorAll('.sch-corner-copy');
+    for (var c = 0; c < copies.length; c++) {
+      copies[c].style.gridColumn = '1';
+      copies[c].style.gridRow = dayBand(dayIndexFor(copies[c].dataset.day)) + ' / span 2';
+    }
+    var heads = target.querySelectorAll('.sch-day');
+    for (var h = 0; h < heads.length; h++) {
+      var headDay = dayIndexFor(heads[h].dataset.day);
+      heads[h].style.gridColumn = stacked ? ('2 / span ' + lanes) : ((2 + headDay * lanes) + ' / span ' + lanes);
+      heads[h].style.gridRow = stacked ? String(dayBand(headDay)) : '1';
+    }
+    var cats = target.querySelectorAll('.sch-cat');
+    for (var i = 0; i < cats.length; i++) {
+      var catDay = dayIndexFor(cats[i].dataset.day);
+      var catIndex = Number(cats[i].dataset.cat);
+      cats[i].style.gridColumn = String(stacked ? (2 + catIndex) : (2 + catDay * lanes + catIndex));
+      cats[i].style.gridRow = stacked ? String(dayBand(catDay) + 1) : '2';
+    }
+    var times = target.querySelectorAll('.sch-time');
+    for (var t = 0; t < times.length; t++) {
+      if (stacked) {
+        times[t].style.gridColumn = '1';
+        times[t].style.gridRow = String(dayBand(dayIndexFor(times[t].dataset.day)) + 2);
+      } else if (!times[t].classList.contains('sch-time-copy')) {
+        times[t].style.gridColumn = '1';
+        times[t].style.gridRow = '3';
+      }
+    }
+    var laneNodes = target.querySelectorAll('.sch-lane');
+    for (var n = 0; n < laneNodes.length; n++) {
+      var laneDay = dayIndexFor(laneNodes[n].dataset.day);
+      var laneCat = categoryIndex(laneNodes[n].dataset.category);
+      laneNodes[n].style.gridColumn = String(stacked ? (2 + laneCat) : (2 + laneDay * lanes + laneCat));
+      laneNodes[n].style.gridRow = stacked ? String(dayBand(laneDay) + 2) : '3';
+    }
+    var notes = target.querySelectorAll('.sch-day-note');
+    for (var r = 0; r < notes.length; r++) {
+      var noteDay = dayIndexFor(notes[r].dataset.day);
+      var noteRow = notes[r].dataset.noteRow || '4';
+      if (stacked) {
+        notes[r].style.gridColumn = '1 / -1';
+        notes[r].style.gridRow = String(dayBand(noteDay) + (noteRow === '5' ? 4 : 3));
+      } else {
+        notes[r].style.gridColumn = (2 + noteDay * lanes) + ' / span ' + lanes;
+        notes[r].style.gridRow = noteRow;
+      }
+    }
+  }
+
+  function restackGrids() {
+    var boards = grid.querySelectorAll('.sch-grid');
+    for (var i = 0; i < boards.length; i++) placeGrid(boards[i]);
+    var blocks = data.getState().blocks;
+    for (var b = 0; b < blocks.length; b++) {
+      if (blocks[b].blockType !== 'cip') continue;
+      if ((blocks[b].schedule || 'production') !== view) continue;
+      var node = blockElement(blocks[b].id);
+      if (!node) continue;
+      var span = node.parentElement;
+      if (span && span.classList.contains('sch-cip-span')) positionCipSpan(span, blocks[b]);
+    }
+  }
+
   function buildWeekGrid(target, week) {
     var corner = el('sch-corner', 'Time');
     target.appendChild(corner);
@@ -536,11 +646,22 @@
     var lanes = laneCount();
     var categories = activeCategories();
     data.DAYS.forEach(function (day, dayIndex) {
-      var head = el('sch-day is-day-end', day.label);
-      head.style.gridColumn = (2 + dayIndex * lanes) + ' / span ' + lanes;
-      head.style.gridRow = '1';
+      if (dayIndex > 0) {
+        var extraCorner = el('sch-corner sch-corner-copy', 'Time');
+        extraCorner.dataset.day = day.id;
+        target.appendChild(extraCorner);
+      }
+      var head = el('sch-day is-day-end');
       head.dataset.day = day.id;
+      var name = document.createElement('span');
+      name.textContent = day.label;
+      var when = document.createElement('span');
+      when.className = 'sch-day-date';
+      when.textContent = ukDate(data.parseISODate(dayDate(week, dayIndex)));
+      head.appendChild(name);
+      head.appendChild(when);
       target.appendChild(head);
+      target.appendChild(buildTimeColumn(day.id, dayIndex > 0));
     });
 
     data.DAYS.forEach(function (day, dayIndex) {
@@ -548,22 +669,12 @@
         var classes = 'sch-cat' + (categoryIndex === categories.length - 1 ? ' is-day-end' : '');
         var cell = el(classes, category.label);
         cell.dataset.day = day.id;
+        cell.dataset.cat = String(categoryIndex);
         cell.style.gridColumn = String(2 + dayIndex * lanes + categoryIndex);
         cell.style.gridRow = '2';
         target.appendChild(cell);
       });
     });
-
-    var time = el('sch-time');
-    time.style.gridColumn = '1';
-    time.style.gridRow = '3';
-    for (var hour = 0; hour < 24; hour++) {
-      var tick = el('sch-tick', hour === 0 ? '' : data.minutesToLabel(hour * 60));
-      if (hour >= data.DAY_HOURS) tick.classList.add('is-overnight');
-      tick.style.top = 'calc(var(--sch-hour) * ' + hour + ')';
-      time.appendChild(tick);
-    }
-    target.appendChild(time);
 
     data.DAYS.forEach(function (day, dayIndex) {
       categories.forEach(function (category, categoryIndex) {
@@ -591,6 +702,7 @@
       addDayNote(target, week, day, dayIndex, 'important', 'Important', '4');
       addDayNote(target, week, day, dayIndex, 'absence', 'Staff A/L or absence', '5');
     });
+    placeGrid(target);
   }
 
   function weekHasSaturdayBlock(week) {
@@ -662,6 +774,7 @@
     var box = document.createElement('label');
     box.className = 'sch-day-note' + (dayIndex === data.DAYS.length - 1 ? ' is-day-end' : '');
     box.dataset.day = day.id;
+    box.dataset.noteRow = row;
     box.style.gridColumn = (2 + dayIndex * laneCount()) + ' / span ' + laneCount();
     box.style.gridRow = row;
     var caption = document.createElement('span');
@@ -2258,6 +2371,34 @@
     for (var i = 0; i < boards.length; i++) {
       boards[i].classList.toggle('is-active', boards[i].dataset.week === iso);
     }
+    paintWeekSteps(iso);
+  }
+
+  function paintWeekSteps(iso) {
+    if (!weekPrev || !weekNext) return;
+    var weeks = data.productionWeeks(Number(yearSelect.value) || data.loadedYear());
+    var index = -1;
+    for (var i = 0; i < weeks.length; i++) {
+      if (weeks[i].weekCommencing === iso) index = i;
+    }
+    weekPrev.disabled = index <= 0;
+    weekNext.disabled = index < 0 || index >= weeks.length - 1;
+  }
+
+  function stepWeek(delta) {
+    if (navigating) return;
+    var weeks = data.productionWeeks(Number(yearSelect.value));
+    var iso = data.getState().weekCommencing;
+    var index = -1;
+    for (var i = 0; i < weeks.length; i++) {
+      if (weeks[i].weekCommencing === iso) index = i;
+    }
+    var next = weeks[index + delta];
+    if (!next) return;
+    if (weekJump.value !== next.weekCommencing) weekJump.value = next.weekCommencing;
+    data.setMeta({ weekCommencing: next.weekCommencing });
+    runSuffix.value = data.runSuffixFor(next.weekCommencing);
+    scrollToWeek(next.weekCommencing, true);
   }
 
   function monthDivider(monthIndex, year) {
@@ -2482,6 +2623,18 @@
       runSuffix.value = data.runSuffixFor(iso);
       scrollToWeek(iso, true);
     });
+    if (weekPrev) weekPrev.addEventListener('click', function () { stepWeek(-1); });
+    if (weekNext) weekNext.addEventListener('click', function () { stepWeek(1); });
+    if (scheduleKey) scheduleKey.addEventListener('click', openKey);
+    if (keyClose) keyClose.addEventListener('click', closeKey);
+    if (keyModal) {
+      keyModal.addEventListener('pointerdown', function (event) {
+        if (event.target === keyModal) closeKey();
+      });
+    }
+    var mobileMedia = window.matchMedia('(max-width: 800px)');
+    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', restackGrids);
+    else if (mobileMedia.addListener) mobileMedia.addListener(restackGrids);
     currentWeek.addEventListener('click', function () {
       var current = data.productionInfo(data.mondayISO(new Date()));
       if (!current) return;
@@ -2736,6 +2889,10 @@
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
+    if (keyModal && !keyModal.hidden) {
+      closeKey();
+      return;
+    }
     if (!scheduleMenu.hidden) {
       closeScheduleMenu();
       return;
@@ -2809,6 +2966,38 @@
       item.textContent = plainKey ? 'Placeholder' : status.label;
       statusLegend.appendChild(item);
     });
+    fillKey();
+  }
+
+  function fillKey() {
+    if (!keyBody) return;
+    var plainKey = view === 'blending' || view === 'appointments';
+    if (keyTitle) {
+      keyTitle.textContent = view === 'appointments' ? 'Appointment colours' : (view === 'blending' ? 'Blending colours' : 'Production status');
+    }
+    keyBody.innerHTML = '';
+    data.STATUSES.forEach(function (status) {
+      var row = document.createElement('div');
+      row.className = 'sch-key-row';
+      var swatch = document.createElement('span');
+      swatch.className = 'sch-key-swatch';
+      swatch.style.background = status.colour;
+      var label = document.createElement('span');
+      label.className = 'sch-key-label';
+      label.textContent = plainKey ? 'Placeholder' : status.label;
+      row.appendChild(swatch);
+      row.appendChild(label);
+      keyBody.appendChild(row);
+    });
+  }
+
+  function openKey() {
+    fillKey();
+    if (keyModal) keyModal.hidden = false;
+  }
+
+  function closeKey() {
+    if (keyModal) keyModal.hidden = true;
   }
 
   sourceRetry.addEventListener('click', function () {

@@ -366,7 +366,15 @@ assert.strictEqual(midweek[2].endOffset, 780);
 assert.strictEqual(scheduleData.bookingNeedsNight({
   weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 780,
   endDate: '2026-12-09', schedule: 'production', blockType: 'booking'
+}), false);
+assert.strictEqual(scheduleData.bookingNeedsNight({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 960,
+  schedule: 'production', blockType: 'booking'
 }), true);
+assert.strictEqual(scheduleData.bookingNeedsNight({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 780,
+  schedule: 'production', blockType: 'booking'
+}), false);
 
 var acrossWeek = scheduleData.blockSegments({
   weekCommencing: '2026-12-21', day: 'saturday', startOffset: 60, endOffset: 780,
