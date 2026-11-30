@@ -546,7 +546,9 @@
   }
 
   function dayBand(dayIndex) {
-    return 1 + dayIndex * 5;
+    // A phone stacks days with one blank row between them. Desktop keeps five rows per day.
+    var stride = stackedDays() ? 6 : 5;
+    return 1 + dayIndex * stride;
   }
 
   function dayIndexFor(id) {
