@@ -1563,22 +1563,20 @@
 
   function showRecurOutcome(report) {
     recurPhase = 'done';
+    if (report && report.saved >= report.total && report.total > 0) {
+      closeRecurReview();
+      return;
+    }
     recurConfirmIntro.hidden = true;
     recurConfirmBody.hidden = true;
     recurConfirmYes.hidden = true;
     recurConfirmBack.disabled = false;
     recurConfirmBack.textContent = 'Close';
     recurConfirmResult.hidden = false;
-    if (report && report.saved >= report.total && report.total > 0) {
-      var noun = report.total === 1 ? 'production block' : 'production blocks';
-      recurConfirmResult.className = 'sch-recur-result';
-      recurConfirmResult.textContent = report.total + ' ' + noun + ' successfully created.';
-    } else {
-      recurConfirmResult.className = 'sch-recur-result is-problem';
-      recurConfirmResult.textContent = report && report.detail
-        ? report.detail
-        : 'The recurring bookings could not be created.';
-    }
+    recurConfirmResult.className = 'sch-recur-result is-problem';
+    recurConfirmResult.textContent = report && report.detail
+      ? report.detail
+      : 'The recurring bookings could not be created.';
     recurConfirmBack.focus();
   }
 
@@ -1935,6 +1933,15 @@
     if (!drag) return;
     var dx = clientX - drag.x;
     var dy = clientY - drag.y;
+    if (drag.touchPending) {
+      if (Math.hypot(dx, dy) < 12) return;
+      drag.touchPending = false;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        endPointer({ pointerId: drag.pointerId, pointerType: 'touch', clientX: clientX, clientY: clientY }, false);
+        return;
+      }
+      if (drag.id) blockElements(drag.id).forEach(function (node) { node.classList.add('is-active'); });
+    }
     if (!drag.moved && Math.hypot(dx, dy) < MOVE_SLOP) return;
     drag.moved = true;
     skipClick = true;
@@ -2145,8 +2152,7 @@
       if (drag.moved) endPointer({ pointerId: drag.pointerId, pointerType: 'mouse', clientX: drag.x, clientY: drag.y }, true);
       return;
     }
-    if (!drag.moved) endPointer(event, true);
-    else endPointer(event, false);
+    endPointer(event, false);
   }
 
   function onPointerDown(event) {
@@ -2188,14 +2194,15 @@
         endOffset: moving ? moving.endOffset : Number(blockNode.dataset.end),
         endDate: moving && moving.endDate ? moving.endDate : '',
         grabDate: data.blockDate(lane.dataset.week, lane.dataset.day),
-        nightAtStart: {}
+        nightAtStart: {},
+        touchPending: event.pointerType === 'touch' && !handle
       };
       if (cip) {
         var hitIndex = laneIndexAt(drag.week, drag.day, event.clientX);
         drag.grabOffset = Math.max(0, Math.min(drag.laneSpan - 1, hitIndex - drag.startIndex));
       }
       drag.nightAtStart[drag.week] = weekNeedsNight(drag.week);
-      blockElements(drag.id).forEach(function (node) { node.classList.add('is-active'); });
+      if (!drag.touchPending) blockElements(drag.id).forEach(function (node) { node.classList.add('is-active'); });
     } else {
       drag = {
         kind: 'create',
@@ -2207,7 +2214,8 @@
         week: lane.dataset.week,
         day: lane.dataset.day,
         category: lane.dataset.category,
-        hour: hourAt(lane, event.clientY)
+        hour: hourAt(lane, event.clientY),
+        touchPending: event.pointerType === 'touch'
       };
     }
 
@@ -2552,18 +2560,52 @@
     data.setMeta({ weekCommencing: iso });
   }
 
-  function bindScheduleStatus() {
+  var lastSaveInfo = null;
+
+  function paintSaveStatus(info) {
     var saveStatus = document.getElementById('saveStatus');
+    if (info) lastSaveInfo = info;
+    else info = lastSaveInfo;
+    if (!saveStatus || !info) return;
+    saveStatus.classList.toggle('is-problem', info.tone === 'problem');
+    saveStatus.classList.toggle('is-error', info.tone === 'error');
+    saveStatus.replaceChildren();
+    if (!window.matchMedia('(max-width: 800px)').matches) {
+      saveStatus.textContent = info.message;
+      return;
+    }
+    var main = info.message;
+    var note = '';
+    if (info.message.indexOf('Google Sheets backup is not set up') !== -1) {
+      main = 'Saved';
+      note = 'Sheets: not set';
+    } else if (info.message.indexOf('Google Sheets backup failed') !== -1) {
+      main = 'Saved';
+      note = 'Sheets: will retry';
+    } else if (info.message.indexOf('Google Sheets backup is waiting') !== -1) {
+      main = 'Saved';
+      note = 'Sheets: waiting';
+    } else if (info.message === 'Saved' || info.message === 'Saving…') {
+      main = info.message === 'Saving…' ? 'Saving…' : 'Saved';
+    }
+    var line = document.createElement('span');
+    line.className = 'sch-save-main' + (main === 'Saved' ? ' has-check' : '');
+    line.textContent = main;
+    saveStatus.appendChild(line);
+    if (note) {
+      var extra = document.createElement('span');
+      extra.className = 'sch-save-note';
+      extra.textContent = note;
+      saveStatus.appendChild(extra);
+    }
+  }
+
+  function bindScheduleStatus() {
     var conflictDialog = document.getElementById('conflictDialog');
     var conflictText = document.getElementById('conflictText');
     var conflictTheirs = document.getElementById('conflictTheirs');
     var conflictMine = document.getElementById('conflictMine');
-    data.onStatus(function (info) {
-      if (!saveStatus) return;
-      saveStatus.textContent = info.message;
-      saveStatus.classList.toggle('is-problem', info.tone === 'problem');
-      saveStatus.classList.toggle('is-error', info.tone === 'error');
-    });
+    data.onStatus(paintSaveStatus);
     data.onConflict(function (message, decide) {
       conflictText.textContent = message;
       conflictDialog.hidden = false;
@@ -2633,8 +2675,12 @@
       });
     }
     var mobileMedia = window.matchMedia('(max-width: 800px)');
-    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', restackGrids);
-    else if (mobileMedia.addListener) mobileMedia.addListener(restackGrids);
+    var onMobileChange = function () {
+      restackGrids();
+      paintSaveStatus();
+    };
+    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', onMobileChange);
+    else if (mobileMedia.addListener) mobileMedia.addListener(onMobileChange);
     currentWeek.addEventListener('click', function () {
       var current = data.productionInfo(data.mondayISO(new Date()));
       if (!current) return;

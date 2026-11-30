@@ -284,7 +284,8 @@
   margin-left: 0;
 }
 
-.sch-week-bar {
+.sch-week-bar,
+.sch-tools {
   display: contents;
 }
 
@@ -838,7 +839,18 @@
 }
 
 @media (pointer: coarse) {
-  .sch-lane { touch-action: none; }
+  .sch-lane,
+  .sch-day,
+  .sch-cat,
+  .sch-time,
+  .sch-corner,
+  .prod-block {
+    touch-action: pan-y;
+  }
+
+  .prod-handle {
+    touch-action: none;
+  }
 }
 
 .sch-lane.is-day-end {
@@ -925,8 +937,14 @@
   border-radius: 2px;
   cursor: grab;
   text-align: center;
-  touch-action: none;
+  touch-action: manipulation;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+@media (pointer: coarse) {
+  .prod-block {
+    touch-action: pan-y;
+  }
 }
 
 .prod-note {
@@ -1783,6 +1801,10 @@
   white-space: nowrap;
 }
 
+.schedule-app .sch-editor-actions .btn[hidden] {
+  display: none !important;
+}
+
 .schedule-app .sch-editor-actions .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -1820,22 +1842,147 @@
     --sch-cat-h: 46px;
   }
 
-  .sch-heading {
-    grid-template-columns: 1fr;
-    justify-items: start;
+  .sch-page {
+    gap: 4px;
+    padding: 6px 8px 8px;
   }
 
-  .sch-heading-title,
-  .sch-heading-title h1 {
+  .sch-heading {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "run title"
+      "nav nav";
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px;
+  }
+
+  .sch-heading > label[for="runSuffix"] {
+    grid-area: run;
+    gap: 6px;
+    margin: 0;
+    padding: 3px 4px 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    font-size: 0;
+    letter-spacing: 0.08em;
+  }
+
+  .sch-heading > label[for="runSuffix"]::before {
+    content: "RUN";
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  .schedule-app .sch-heading > label[for="runSuffix"] input {
+    width: 46px;
+    min-height: 26px;
+    height: 26px;
+    padding: 0 4px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+  }
+
+  .sch-heading-title {
+    grid-area: title;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
     text-align: left;
   }
 
-  .sch-nav {
+  .sch-heading-title h1 {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.98rem;
+    line-height: 1.15;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sch-save {
     display: flex;
-    justify-content: flex-start;
-    flex-wrap: wrap;
+    flex: 0 1 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 46%;
+    margin: 0;
+    font-size: 0.68rem;
+    line-height: 1.15;
+    text-align: right;
+  }
+
+  .sch-save-main {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    color: var(--text);
+    font-weight: 800;
+  }
+
+  .sch-save-main.has-check {
+    display: inline-flex;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    align-items: center;
+    gap: 4px;
+    color: #15803d;
+  }
+
+  .sch-save-main.has-check::before {
+    content: "✓";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #22c55e;
+    color: #fff;
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  .sch-save.is-error .sch-save-main,
+  .sch-save.is-error .sch-save-main.has-check {
+    color: #b91c1c;
+  }
+
+  .sch-save.is-error .sch-save-main.has-check::before {
+    display: none;
+  }
+
+  .sch-save-note {
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .sch-nav {
+    grid-area: nav;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     width: 100%;
-    gap: 6px;
+    gap: 4px;
+  }
+
+  .sch-week-bar,
+  .sch-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
   }
 
   .sch-nav .sch-field {
@@ -1845,16 +1992,17 @@
   }
 
   .sch-nav .sch-field select {
-    font-size: 0.8rem;
+    height: 34px;
+    min-height: 34px;
+    font-size: 0.78rem;
+  }
+
+  .sch-nav label[for="yearSelect"] {
+    flex: 0 0 auto;
   }
 
   .schedule-app #yearSelect {
-    width: 84px;
-  }
-
-  .schedule-app #weekJump {
-    width: 100%;
-    min-width: 0;
+    width: 76px;
   }
 
   .sch-nav label[for="weekJump"] {
@@ -1862,38 +2010,56 @@
     min-width: 0;
   }
 
-  .sch-week-bar {
-    display: flex;
-    flex: 1 1 100%;
-    align-items: center;
-    gap: 6px;
+  .schedule-app #weekJump {
+    width: 100%;
     min-width: 0;
+    border: 2px solid #f0a202;
+    border-radius: 10px;
+  }
+
+  .schedule-app #currentWeek {
+    flex: 1 1 auto;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 0.78rem;
   }
 
   .schedule-app .sch-week-step,
-  .schedule-app .sch-key-btn {
+  .schedule-app .sch-key-btn,
+  .schedule-app .sch-nav button.theme-toggle,
+  .schedule-app .sch-nav button.speech-toggle,
+  .schedule-app .sch-nav .sch-menu {
     display: inline-flex;
-    width: 36px;
-    min-width: 36px;
+    width: 34px;
+    min-width: 34px;
     height: 34px;
     min-height: 34px;
+    margin-left: 0;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--bg);
     color: var(--text);
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     font-weight: 800;
     line-height: 1;
   }
 
   .schedule-app .sch-key-btn {
     width: auto;
-    min-width: 44px;
-    padding: 0 10px;
-    font-size: 0.78rem;
+    min-width: 46px;
+    padding: 0 8px;
+    font-size: 0.72rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+
+  .schedule-app .sch-nav button.theme-toggle svg,
+  .schedule-app .sch-nav button.speech-toggle svg,
+  .schedule-app .sch-nav .sch-menu svg {
+    width: 16px;
+    height: 16px;
   }
 
   .schedule-app .sch-week-step:disabled {
@@ -1905,18 +2071,21 @@
   }
 
   .sch-tabs {
-    flex-wrap: wrap;
-    margin-left: 0;
-    margin-right: 0;
+    flex-wrap: nowrap;
+    gap: 3px;
+    margin: 0 2px -6px;
+    padding: 0 2px;
   }
 
   .sch-tab {
     flex: 1 1 0;
     min-width: 0;
-    padding: 6px 6px 5px;
+    padding: 5px 6px 4px;
     font-size: 0.72rem;
     line-height: 1.15;
-    white-space: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .sch-week-pop {
@@ -2003,6 +2172,19 @@
 
   .sch-cat {
     font-size: 8px;
+  }
+
+  .sch-lane,
+  .sch-day,
+  .sch-cat,
+  .sch-time,
+  .sch-corner,
+  .prod-block {
+    touch-action: pan-y;
+  }
+
+  .prod-handle {
+    touch-action: none;
   }
 }
 
