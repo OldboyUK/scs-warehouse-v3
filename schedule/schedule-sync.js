@@ -6,7 +6,7 @@
   var BLOCK_FIELDS = [
     'weekCommencing', 'day', 'category', 'startTime', 'endTime',
     'customer', 'product', 'liquidCode', 'packingFormat', 'freeText', 'volume',
-    'legacyText', 'backgroundColour', 'schedule', 'blockType', 'laneSpan'
+    'legacyText', 'backgroundColour', 'schedule', 'blockType', 'laneSpan', 'endDate'
   ];
 
   function same(a, b) {
@@ -20,7 +20,12 @@
 
   function blockChanged(left, right) {
     for (var i = 0; i < BLOCK_FIELDS.length; i++) {
-      if (!same(left[BLOCK_FIELDS[i]], right[BLOCK_FIELDS[i]])) return true;
+      var field = BLOCK_FIELDS[i];
+      if (field === 'endDate') {
+        if ((left.endDate || '') !== (right.endDate || '')) return true;
+        continue;
+      }
+      if (!same(left[field], right[field])) return true;
     }
     return false;
   }
@@ -177,7 +182,8 @@
       backgroundColour: cip ? '#a4c2f4' : block.backgroundColour,
       schedule: block.schedule === 'blending' || block.schedule === 'appointments' ? block.schedule : 'production',
       blockType: cip ? 'cip' : 'booking',
-      laneSpan: cip ? Math.max(1, Math.round(Number(block.laneSpan) || 1)) : 1
+      laneSpan: cip ? Math.max(1, Math.round(Number(block.laneSpan) || 1)) : 1,
+      endDate: cip || block.schedule === 'blending' || block.schedule === 'appointments' ? '' : (block.endDate || '')
     };
   }
 

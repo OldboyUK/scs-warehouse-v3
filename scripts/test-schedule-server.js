@@ -342,6 +342,63 @@ assert.strictEqual(nextYear.year, 2027);
 assert.strictEqual(nextYear.week, 2);
 assert.strictEqual(scheduleData.mondayISO(scheduleData.parseISODate('2027-01-06')), '2027-01-04');
 
+var singleSegments = scheduleData.blockSegments({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 780,
+  schedule: 'production', blockType: 'booking'
+});
+assert.strictEqual(singleSegments.length, 1);
+assert.strictEqual(singleSegments[0].role, 'only');
+assert.strictEqual(singleSegments[0].startOffset, 60);
+assert.strictEqual(singleSegments[0].endOffset, 780);
+
+var midweek = scheduleData.blockSegments({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 780,
+  endDate: '2026-12-09', schedule: 'production', blockType: 'booking'
+});
+assert.deepStrictEqual(midweek.map(function (segment) { return segment.day + ':' + segment.role; }), [
+  'monday:first', 'tuesday:middle', 'wednesday:last'
+]);
+assert.strictEqual(midweek[0].startOffset, 60);
+assert.strictEqual(midweek[0].endOffset, scheduleData.DAY_LENGTH);
+assert.strictEqual(midweek[1].startOffset, 0);
+assert.strictEqual(midweek[1].endOffset, scheduleData.DAY_LENGTH);
+assert.strictEqual(midweek[2].endOffset, 780);
+assert.strictEqual(scheduleData.bookingNeedsNight({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 780,
+  endDate: '2026-12-09', schedule: 'production', blockType: 'booking'
+}), true);
+
+var acrossWeek = scheduleData.blockSegments({
+  weekCommencing: '2026-12-21', day: 'saturday', startOffset: 60, endOffset: 780,
+  endDate: '2026-12-28', schedule: 'production', blockType: 'booking'
+});
+assert.deepStrictEqual(acrossWeek.map(function (segment) {
+  return segment.weekCommencing + ':' + segment.day;
+}), ['2026-12-21:saturday', '2026-12-28:monday']);
+assert.strictEqual(scheduleData.productionInfo('2026-12-21').year, 2026);
+assert.strictEqual(scheduleData.productionInfo('2026-12-28').year, 2027);
+assert.deepStrictEqual(scheduleData.blockWeeks({
+  weekCommencing: '2026-12-21', day: 'saturday', startOffset: 60, endOffset: 780,
+  endDate: '2026-12-28', schedule: 'production', blockType: 'booking'
+}), ['2026-12-21', '2026-12-28']);
+
+var series = scheduleData.recurrenceDates('2026-12-07', 2, '2026-12-21');
+assert.deepStrictEqual(series, ['2026-12-07', '2026-12-21']);
+assert.strictEqual(scheduleData.addDaysISO(series[series.length - 1], 2), '2026-12-23');
+
+const spanned = core.checkedBooking(block({
+  startTime: '06:00', endTime: '18:00', endDate: '2026-11-11'
+}));
+assert.strictEqual(spanned.booking.endDate, '2026-11-11');
+assert.strictEqual(core.checkedBooking(block({ endDate: '2026-11-09' })).booking.endDate, '');
+assert.ok(core.checkedBooking(block({ endDate: '2026-11-08' })).error);
+assert.ok(core.checkedBooking(block({ endDate: '2026-11-15' })).error);
+assert.ok(core.checkedBooking(block({ startTime: '18:00', endTime: '10:00' })).error);
+assert.strictEqual(core.checkedBooking(block({
+  startTime: '18:00', endTime: '10:00', endDate: '2026-11-10'
+})).booking.endDate, '2026-11-10');
+assert.strictEqual(core.checkedBooking(block()).booking.endDate, '');
+
 assert.strictEqual(core.sheetShouldWrite(2, 4), true);
 assert.strictEqual(core.sheetShouldWrite(4, 4), true);
 assert.strictEqual(core.sheetShouldWrite(5, 4), false);

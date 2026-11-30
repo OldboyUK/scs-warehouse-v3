@@ -18,7 +18,8 @@ const BOOKING_RETURN = `
   to_char(week_commencing, 'YYYY-MM-DD') AS week_commencing,
   day, category, start_time, end_time, customer, product, liquid_code,
   packing_format, volume, legacy_text, background_colour, schedule_kind, free_text,
-  block_type, lane_span, version, updated_by
+  block_type, lane_span, to_char(end_date, 'YYYY-MM-DD') AS end_date,
+  version, updated_by
 `;
 
 let databaseClient = null;
@@ -43,14 +44,34 @@ function sheetShouldWrite(existingVersion, incomingVersion) {
   return incoming >= existing;
 }
 
-function offsetsOk(startTime, endTime) {
+function offsetsOk(startTime, endTime, endDate) {
   const start = schedule.clockToOffset(startTime, false);
   const end = schedule.clockToOffset(endTime, true);
   if (start == null || end == null) return false;
+  if (start % 60 !== 0 || end % 60 !== 0) return false;
+  if (endDate) {
+    return start >= 0 && start <= schedule.DAY_LENGTH - 60 &&
+      end >= 60 && end <= schedule.DAY_LENGTH;
+  }
   return start >= 0 && start <= schedule.DAY_LENGTH - 60 &&
     end >= 60 && end <= schedule.DAY_LENGTH &&
-    start % 60 === 0 && end % 60 === 0 &&
     end - start >= 60;
+}
+
+function cleanEndDate(booking, kind, blockType) {
+  if (kind !== 'production' || blockType === 'cip') return '';
+  const raw = String(booking.endDate || '').trim();
+  if (!raw) return '';
+  const start = schedule.blockDate(booking.weekCommencing, booking.day);
+  const parsed = schedule.parseISODate(raw);
+  if (!parsed || !start) return null;
+  const end = schedule.dateISO(parsed);
+  if (end < start) return null;
+  if (end === start) return '';
+  if (parsed.getDay() === 0) return null;
+  const span = schedule.daysBetween(start, end);
+  if (span == null || span > 28) return null;
+  return end;
 }
 
 function mapBooking(row) {
@@ -73,6 +94,7 @@ function mapBooking(row) {
     freeText: row.free_text || '',
     blockType: row.block_type === 'cip' ? 'cip' : 'booking',
     laneSpan: schedule.cleanLaneSpan(row.category, row.lane_span, row.block_type === 'cip' ? 'cip' : 'booking'),
+    endDate: row.end_date || '',
     version: Number(row.version) || 0,
     updatedBy: row.updated_by || ''
   };
@@ -109,9 +131,11 @@ function checkedBooking(input) {
   const kind = scheduleName(booking.schedule);
   const allowed = kind === 'blending' ? BLENDING : (kind === 'appointments' ? APPOINTMENTS : CATEGORIES);
   if (!DAYS[booking.day] || !allowed[booking.category]) return { error: 'The day or category is not valid.' };
-  if (!offsetsOk(booking.startTime, booking.endTime)) return { error: 'The start and finish times are not valid.' };
   const colour = String(booking.backgroundColour || '').toLowerCase();
   const blockType = booking.blockType === 'cip' ? 'cip' : 'booking';
+  const endDate = cleanEndDate(booking, kind, blockType);
+  if (endDate === null) return { error: 'The production end date is not valid.' };
+  if (!offsetsOk(booking.startTime, booking.endTime, endDate)) return { error: 'The start and finish times are not valid.' };
   if (blockType === 'cip' && kind !== 'production') return { error: 'CIP blocks belong on the production schedule.' };
   if (blockType !== 'cip' && !COLOURS[colour]) return { error: 'The status colour is not valid.' };
   let volume = null;
@@ -143,7 +167,8 @@ function checkedBooking(input) {
       schedule: kind,
       freeText: cip ? '' : details,
       blockType: blockType,
-      laneSpan: schedule.cleanLaneSpan(booking.category, booking.laneSpan, blockType)
+      laneSpan: schedule.cleanLaneSpan(booking.category, booking.laneSpan, blockType),
+      endDate: endDate
     }
   };
 }
@@ -209,7 +234,8 @@ async function loadYear(year) {
   const bookings = await db.pool.query(
     `SELECT ${BOOKING_RETURN}
      FROM schedule_bookings
-     WHERE week_commencing >= $1::date AND week_commencing <= $2::date
+     WHERE (week_commencing >= $1::date AND week_commencing <= $2::date)
+        OR (end_date IS NOT NULL AND end_date >= $1::date AND week_commencing <= $2::date)
      ORDER BY week_commencing, day, category, start_time, id`,
     [start, end]
   );
@@ -258,7 +284,8 @@ async function applyBooking(op, username) {
     booking.id, booking.weekCommencing, booking.day, booking.category, booking.startTime,
     booking.endTime, booking.customer, booking.product, booking.liquidCode, booking.packingFormat,
     booking.volume, booking.legacyText, booking.backgroundColour, username,
-    booking.schedule, booking.freeText, booking.blockType, booking.laneSpan
+    booking.schedule, booking.freeText, booking.blockType, booking.laneSpan,
+    booking.endDate || null
   ];
   if (!expected) {
     const inserted = await run(
@@ -266,9 +293,9 @@ async function applyBooking(op, username) {
          INSERT INTO schedule_bookings (
            id, week_commencing, day, category, start_time, end_time, customer, product,
            liquid_code, packing_format, volume, legacy_text, background_colour, version, updated_by,
-           schedule_kind, free_text, block_type, lane_span
+           schedule_kind, free_text, block_type, lane_span, end_date
          ) VALUES (
-           $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, $14, $15, $16, $17, $18
+           $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, $14, $15, $16, $17, $18, $19::date
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING ${BOOKING_RETURN}
@@ -296,14 +323,14 @@ async function applyBooking(op, username) {
   }
   const updated = await run(
     `WITH old AS (
-       SELECT week_commencing FROM schedule_bookings WHERE id = $1 AND version = $19 AND schedule_kind = $15
+       SELECT week_commencing FROM schedule_bookings WHERE id = $1 AND version = $20 AND schedule_kind = $15
      ), updated AS (
        UPDATE schedule_bookings SET
          week_commencing = $2::date, day = $3, category = $4, start_time = $5, end_time = $6,
          customer = $7, product = $8, liquid_code = $9, packing_format = $10, volume = $11,
          legacy_text = $12, background_colour = $13, free_text = $16, block_type = $17,
-         lane_span = $18, version = version + 1, updated_at = now(), updated_by = $14
-       WHERE id = $1 AND version = $19 AND schedule_kind = $15
+         lane_span = $18, end_date = $19::date, version = version + 1, updated_at = now(), updated_by = $14
+       WHERE id = $1 AND version = $20 AND schedule_kind = $15
        RETURNING ${BOOKING_RETURN}
      ), bumped AS (
        UPDATE schedule_revision SET revision = revision + 1

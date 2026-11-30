@@ -125,6 +125,17 @@
         </label>
       </div>
       <p class="sch-duration" id="editorDuration"></p>
+      <div class="sch-recur" id="editorSpan" hidden>
+        <label class="sch-recur-toggle" for="editorSpanOn">
+          <input id="editorSpanOn" type="checkbox" />
+          Production will run across multiple days
+        </label>
+        <div class="sch-recur-fields" id="editorSpanFields" hidden>
+          <label class="sch-question" for="editorSpanEnd">Production end date
+            <input id="editorSpanEnd" type="date" />
+          </label>
+        </div>
+      </div>
       <div class="sch-recur" id="editorRecur" hidden>
         <label class="sch-recur-toggle" for="editorRecurOn">
           <input id="editorRecurOn" type="checkbox" />
@@ -153,6 +164,19 @@
 
   <div id="scheduleMenu" class="sch-context" role="menu" hidden>
     <button type="button" id="scheduleMenuCip" role="menuitem">Add CIP</button>
+  </div>
+
+  <div class="sch-modal sch-recur-review" id="recurConfirm" hidden>
+    <div class="sch-modal-card" role="dialog" aria-modal="true" aria-labelledby="recurConfirmTitle">
+      <h2 id="recurConfirmTitle">Review recurring production bookings</h2>
+      <p class="sch-recur-intro" id="recurConfirmIntro">You are about to create multiple production bookings. Please review the summary below before confirming.</p>
+      <div class="sch-recur-body" id="recurConfirmBody"></div>
+      <p class="sch-recur-result" id="recurConfirmResult" hidden></p>
+      <div class="sch-editor-actions">
+        <button type="button" class="btn btn-secondary" id="recurConfirmBack">Go Back</button>
+        <button type="button" class="btn btn-success" id="recurConfirmYes">Confirm &amp; Create Blocks</button>
+      </div>
+    </div>
   </div>
 
   <div class="sch-modal" id="cipChoice" hidden>

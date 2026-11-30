@@ -47,6 +47,19 @@
   var editorRecurEvery = document.getElementById('editorRecurEvery');
   var editorRecurUntil = document.getElementById('editorRecurUntil');
   var editorRecurCount = document.getElementById('editorRecurCount');
+  var editorSpan = document.getElementById('editorSpan');
+  var editorSpanOn = document.getElementById('editorSpanOn');
+  var editorSpanFields = document.getElementById('editorSpanFields');
+  var editorSpanEnd = document.getElementById('editorSpanEnd');
+  var recurConfirm = document.getElementById('recurConfirm');
+  var recurConfirmTitle = document.getElementById('recurConfirmTitle');
+  var recurConfirmIntro = document.getElementById('recurConfirmIntro');
+  var recurConfirmBody = document.getElementById('recurConfirmBody');
+  var recurConfirmResult = document.getElementById('recurConfirmResult');
+  var recurConfirmBack = document.getElementById('recurConfirmBack');
+  var recurConfirmYes = document.getElementById('recurConfirmYes');
+  var recurPlan = null;
+  var recurPhase = '';
   var lastRecurError = '';
   var editorSwatches = document.getElementById('editorSwatches');
   var editorStatus = document.getElementById('editorStatus');
@@ -112,6 +125,25 @@
     return grid.querySelector('.prod-block[data-id="' + CSS.escape(id) + '"]');
   }
 
+  function blockElements(id) {
+    return Array.prototype.slice.call(grid.querySelectorAll('.prod-block[data-id="' + CSS.escape(id) + '"]'));
+  }
+
+  function removeBlockNodes(id) {
+    blockElements(id).forEach(function (node) {
+      var span = node.parentElement;
+      if (span && span.classList.contains('sch-cip-span')) span.remove();
+      else node.remove();
+    });
+  }
+
+  function markBlockChrome(id) {
+    blockElements(id).forEach(function (node) {
+      node.classList.toggle('is-editing', id === editingId);
+      node.classList.toggle('is-active', !!(drag && drag.id === id));
+    });
+  }
+
   function visibleHours(lane) {
     var weekGrid = lane && lane.closest('.sch-grid');
     return weekGrid && weekGrid.classList.contains('is-night') ? 24 : data.DAY_HOURS;
@@ -164,12 +196,20 @@
     });
   }
 
-  function paint(node, block) {
+  function paint(node, block, segment) {
     if (!node || !block) return;
-    node.dataset.start = String(block.startOffset);
-    node.dataset.end = String(block.endOffset);
-    node.style.top = 'calc(var(--sch-hour) * ' + (block.startOffset / 60) + ')';
-    node.style.height = 'calc(var(--sch-hour) * ' + ((block.endOffset - block.startOffset) / 60) + ')';
+    var start = segment ? segment.startOffset : block.startOffset;
+    var end = segment ? segment.endOffset : block.endOffset;
+    var role = segment ? segment.role : 'only';
+    node.dataset.start = String(start);
+    node.dataset.end = String(end);
+    node.dataset.role = role;
+    node.classList.toggle('is-multiday', role !== 'only');
+    node.classList.toggle('is-span-first', role === 'first');
+    node.classList.toggle('is-span-middle', role === 'middle');
+    node.classList.toggle('is-span-last', role === 'last');
+    node.style.top = 'calc(var(--sch-hour) * ' + (start / 60) + ')';
+    node.style.height = 'calc(var(--sch-hour) * ' + ((end - start) / 60) + ')';
     node.style.background = block.backgroundColour;
     node.style.color = data.textColour(block.backgroundColour);
     fillBlockText(node.querySelector('.prod-text'), block);
@@ -202,6 +242,11 @@
     var spoken = (block.text || 'Empty block').replace(/\s*\n\s*/g, ', ');
     var label = spoken + ', ' +
       data.minutesToLabel(block.startOffset) + ' to ' + endOptionLabel(block.endOffset);
+    if (block.endDate) {
+      label = spoken + ', ' + spokenDate(data.blockDate(block.weekCommencing, block.day)) + ' ' +
+        data.minutesToLabel(block.startOffset) + ' to ' + spokenDate(block.endDate) + ' ' +
+        endOptionLabel(block.endOffset);
+    }
     if (white) label += ', white label';
     if (notes) {
       node.appendChild(note);
@@ -211,7 +256,7 @@
     node.setAttribute('aria-label', label);
   }
 
-  function renderBlock(block) {
+  function renderBlock(block, segment) {
     var node = document.createElement('div');
     node.className = 'prod-block';
     node.dataset.id = block.id;
@@ -249,7 +294,7 @@
       node.appendChild(west);
       node.appendChild(east);
     }
-    paint(node, block);
+    paint(node, block, segment);
     return node;
   }
 
@@ -346,16 +391,29 @@
       var lanes = {};
       data.getState().blocks.forEach(function (block) {
         if ((block.schedule || 'production') !== 'production') return;
-        var start = Number(block.startOffset);
-        var end = Number(block.endOffset);
+        var pieces = block.blockType === 'cip'
+          ? [{ week: block.weekCommencing, day: block.day, start: Number(block.startOffset), end: Number(block.endOffset), span: block.laneSpan || 1, category: block.category }]
+          : data.blockSegments(block).map(function (segment) {
+            return {
+              week: segment.weekCommencing,
+              day: segment.day,
+              start: segment.startOffset,
+              end: segment.endOffset,
+              span: 1,
+              category: block.category
+            };
+          });
+        pieces.forEach(function (piece) {
+        var start = piece.start;
+        var end = piece.end;
         if (!(end > start)) return;
-        var startIndex = categoryIndex(block.category);
+        var startIndex = categoryIndex(piece.category);
         if (startIndex < 0) return;
-        var span = block.blockType === 'cip' ? (block.laneSpan || 1) : 1;
+        var span = piece.span || 1;
         for (var i = 0; i < span; i++) {
           var category = data.CATEGORIES[startIndex + i];
           if (!category) break;
-          var key = laneKey(block.weekCommencing, block.day, category.id);
+          var key = laneKey(piece.week, piece.day, category.id);
           var lane = laneMap[key];
           if (!lane) continue;
           if (!lanes[key]) lanes[key] = [];
@@ -368,6 +426,7 @@
             column: parseInt(lane.style.gridColumn, 10) - i
           });
         }
+        });
       });
       Object.keys(lanes).forEach(function (key) {
         var items = lanes[key];
@@ -386,8 +445,7 @@
         }
         if (!zones.length) return;
         Object.keys(involved).forEach(function (id) {
-          var node = blockElement(id);
-          if (node) node.classList.add('is-conflict');
+          blockElements(id).forEach(function (node) { node.classList.add('is-conflict'); });
         });
         var lane = laneMap[key];
         if (!lane) return;
@@ -451,12 +509,19 @@
   }
 
   function attachBlock(block) {
-    var node = renderBlock(block);
     if (block.blockType !== 'cip') {
-      var lane = laneMap[laneKey(block.weekCommencing, block.day, block.category)];
-      if (lane) lane.appendChild(node);
-      return node;
+      var segments = data.blockSegments(block);
+      var first = null;
+      segments.forEach(function (segment) {
+        var lane = laneMap[laneKey(segment.weekCommencing, segment.day, block.category)];
+        if (!lane) return;
+        var piece = renderBlock(block, segment);
+        lane.appendChild(piece);
+        if (!first) first = piece;
+      });
+      return first;
     }
+    var node = renderBlock(block);
     var span = document.createElement('div');
     span.className = 'sch-cip-span';
     span.appendChild(node);
@@ -657,7 +722,8 @@
 
   function fillEndOptions(start, selected) {
     editorEnd.innerHTML = '';
-    for (var offset = start + 60; offset <= data.DAY_LENGTH; offset += 60) {
+    var from = spanOpen() && chosenEndDate() ? 60 : start + 60;
+    for (var offset = from; offset <= data.DAY_LENGTH; offset += 60) {
       var option = document.createElement('option');
       option.value = String(offset);
       option.textContent = endOptionLabel(offset);
@@ -684,13 +750,18 @@
   }
 
   function refreshDuration(block) {
+    var endDate = chosenEndDate();
+    if (endDate) {
+      editorDuration.textContent = spokenDate(editorStartDate()) + ' ' + data.minutesToLabel(block.startOffset) +
+        ' to ' + spokenDate(endDate) + ' ' + endOptionLabel(block.endOffset);
+      return;
+    }
     editorDuration.textContent = durationText(block.startOffset, block.endOffset);
   }
 
   function closeEditor() {
     if (editingId) {
-      var node = blockElement(editingId);
-      if (node) node.classList.remove('is-editing');
+      blockElements(editingId).forEach(function (node) { node.classList.remove('is-editing'); });
     }
     editingId = null;
     editorMode = null;
@@ -716,11 +787,19 @@
       volume: block.volume,
       legacyText: block.legacyText,
       backgroundColour: block.backgroundColour,
-      laneSpan: block.laneSpan || 1
+      laneSpan: block.laneSpan || 1,
+      endDate: block.endDate || ''
     };
   }
 
   function placeBlock(block) {
+    if (block.blockType !== 'cip' && (block.endDate || blockElements(block.id).length > 1)) {
+      removeBlockNodes(block.id);
+      var placed = attachBlock(block);
+      markBlockChrome(block.id);
+      paintConflicts();
+      return placed;
+    }
     var node = blockElement(block.id);
     if (!node) return null;
     if (block.blockType === 'cip') {
@@ -757,7 +836,8 @@
       volume: editorSnapshot.volume,
       legacyText: editorSnapshot.legacyText,
       backgroundColour: editorSnapshot.backgroundColour,
-      laneSpan: editorSnapshot.laneSpan
+      laneSpan: editorSnapshot.laneSpan,
+      endDate: editorSnapshot.endDate || ''
     });
     if (restored) placeBlock(restored);
   }
@@ -856,10 +936,61 @@
     }
   }
 
+  function editorStartDate() {
+    if (draft) return data.blockDate(draft.weekCommencing, draft.day);
+    if (!editingId) return '';
+    var block = data.getBlock(editingId);
+    return block ? data.blockDate(block.weekCommencing, block.day) : '';
+  }
+
+  function spanOpen() {
+    return view === 'production' && editorBlockType !== 'cip' && editorSpanOn.checked;
+  }
+
+  function chosenEndDate() {
+    if (!spanOpen()) return '';
+    var start = editorStartDate();
+    var end = editorSpanEnd.value;
+    var parsed = data.parseISODate(end);
+    if (!start || !parsed || end <= start || parsed.getDay() === 0) return '';
+    if (data.daysBetween(start, end) > 28) return '';
+    return end;
+  }
+
+  function spanProblem() {
+    if (!spanOpen()) return '';
+    var start = editorStartDate();
+    var end = editorSpanEnd.value;
+    if (!end) return 'Choose the last day of this production run.';
+    if (!start || end < start) return 'The end date cannot be earlier than the start date.';
+    if (end === start) return '';
+    var parsed = data.parseISODate(end);
+    if (!parsed || parsed.getDay() === 0) return 'Choose a Monday to Saturday end date.';
+    if (data.daysBetween(start, end) > 28) return 'A production run can cover up to 28 days.';
+    return '';
+  }
+
+  function syncSpan() {
+    var show = view === 'production' && editorBlockType !== 'cip' && (editorMode === 'add' || editorMode === 'edit');
+    editorSpan.hidden = !show;
+    if (!show) {
+      editorSpanOn.checked = false;
+      editorSpanFields.hidden = true;
+      return;
+    }
+    editorSpanFields.hidden = !editorSpanOn.checked;
+  }
+
+  function refreshEndChoices(start, end) {
+    filling = true;
+    fillEndOptions(start, end);
+    filling = false;
+  }
+
   function formReady() {
     if (editorBlockType === 'cip') return true;
     if (view === 'appointments') return String(editorDetails.value || '').trim().length > 0;
-    if (recurrenceProblem()) return false;
+    if (spanProblem() || recurrenceProblem()) return false;
     return products.ready() &&
       !!canonicalCustomer(editorCustomer.value) &&
       currentMatch &&
@@ -870,7 +1001,7 @@
   }
 
   function refreshSubmit() {
-    var extra = recurrenceProblem();
+    var extra = spanProblem() || recurrenceProblem();
     if (extra) showFormError(extra);
     else if (editorError.textContent === lastRecurError) showFormError('');
     lastRecurError = extra;
@@ -1115,7 +1246,7 @@
         endOffset: Number(editorEnd.value)
       };
     }
-    return {
+    var patch = {
       customer: match.customer,
       product: match.product,
       liquidCode: match.liquidCode,
@@ -1127,6 +1258,8 @@
       startOffset: Number(editorStart.value),
       endOffset: Number(editorEnd.value)
     };
+    if (view === 'production') patch.endDate = chosenEndDate();
+    return patch;
   }
 
   function reportSeries(created) {
@@ -1139,58 +1272,57 @@
         if (live && Number(live.version) > 0) saved += 1;
         else if (!missed) missed = block;
       });
-      if (saved >= created.length) return;
       var when = missed ? spokenDate(data.blockDate(missed.weekCommencing, missed.day)) : 'The remaining bookings';
       var detail = saved
         ? ('Saved ' + saved + ' of ' + created.length + ' recurring bookings. ' + when + ' onwards are still on this computer.')
         : ('None of the ' + created.length + ' recurring bookings could be saved. They are still on this computer.');
-      data.noteUnsaved(detail);
+      if (saved < created.length) data.noteUnsaved(detail);
+      return { saved: saved, total: created.length, detail: detail };
     };
-    if (pending && pending.then) pending.then(done, done);
-    else done();
+    if (pending && pending.then) return pending.then(done, done);
+    return Promise.resolve(done());
   }
 
-  function createRecurring(match, volume) {
-    var dates = currentRecurrence();
-    if (!dates || !dates.length) {
-      refreshSubmit();
-      return;
-    }
+  function createRecurring(plan) {
+    var dates = plan.dates;
+    if (!dates || !dates.length) return null;
     var template = {
-      day: draft.day,
-      category: draft.category,
-      startOffset: Number(editorStart.value),
-      endOffset: Number(editorEnd.value),
-      backgroundColour: selectedColour(),
-      customer: match.customer,
-      product: match.product,
-      liquidCode: match.liquidCode,
-      packingFormat: editorFormat.value,
+      day: plan.day,
+      category: plan.category,
+      startOffset: plan.startOffset,
+      endOffset: plan.endOffset,
+      backgroundColour: plan.colour,
+      customer: plan.match.customer,
+      product: plan.match.product,
+      liquidCode: plan.match.liquidCode,
+      packingFormat: plan.packingFormat,
       freeText: '',
-      volume: volume,
+      volume: plan.volume,
       schedule: 'production'
     };
+    var spanDays = plan.endDate && plan.startDate ? data.daysBetween(plan.startDate, plan.endDate) : 0;
     var made = [];
     for (var i = 0; i < dates.length; i++) {
       var when = data.parseISODate(dates[i]);
       var created = data.addBlock(Object.assign({}, template, {
-        weekCommencing: data.mondayISO(when)
+        weekCommencing: data.mondayISO(when),
+        endDate: spanDays > 0 ? data.addDaysISO(dates[i], spanDays) : ''
       }));
       if (!created) {
         made.forEach(function (block) {
           data.removeBlock(block.id);
-          var node = blockElement(block.id);
-          if (node) node.remove();
+          removeBlockNodes(block.id);
         });
         showFormError('The recurring bookings could not be created.');
-        return;
+        return null;
       }
       made.push(created);
-      var lane = laneMap[laneKey(created.weekCommencing, created.day, created.category)];
-      if (lane) lane.appendChild(renderBlock(created));
+      attachBlock(created);
     }
     var weeks = {};
-    made.forEach(function (block) { weeks[block.weekCommencing] = true; });
+    made.forEach(function (block) {
+      data.blockWeeks(block).forEach(function (week) { weeks[week] = true; });
+    });
     Object.keys(weeks).forEach(function (week) {
       releaseNight(week);
       paintSaturday(boardFor(week));
@@ -1199,7 +1331,167 @@
     var series = made.slice();
     draft = null;
     closeEditor();
-    reportSeries(series);
+    return reportSeries(series);
+  }
+
+  function recurRow(label, value) {
+    var row = document.createElement('div');
+    row.className = 'sch-recur-row';
+    var key = document.createElement('span');
+    key.className = 'sch-recur-key';
+    key.textContent = label;
+    var val = document.createElement('span');
+    val.className = 'sch-recur-val';
+    val.textContent = value || '\u2014';
+    row.appendChild(key);
+    row.appendChild(val);
+    return row;
+  }
+
+  function fillRecurSummary(plan) {
+    var dates = plan.dates;
+    var total = dates.length;
+    var noun = total === 1 ? 'production block' : 'production blocks';
+    recurConfirmBody.textContent = '';
+    var production = document.createElement('section');
+    production.className = 'sch-recur-section';
+    var productionTitle = document.createElement('h3');
+    productionTitle.textContent = 'Production details';
+    production.appendChild(productionTitle);
+    production.appendChild(recurRow('Customer', plan.match.customer));
+    production.appendChild(recurRow('Product', plan.match.product));
+    production.appendChild(recurRow('Liquid Code', plan.match.liquidCode));
+    production.appendChild(recurRow('Packing Format', plan.packingFormat));
+    production.appendChild(recurRow('Volume', data.formatVolume(plan.volume)));
+    production.appendChild(recurRow('Production lane', categoryLabel(plan.category)));
+    production.appendChild(recurRow('Production day', dayLabel(plan.day)));
+    production.appendChild(recurRow('Start time', data.minutesToLabel(plan.startOffset)));
+    production.appendChild(recurRow('End time', endOptionLabel(plan.endOffset)));
+    if (plan.endDate) {
+      production.appendChild(recurRow('Production end date', spokenDate(plan.endDate)));
+      var covered = data.daysBetween(plan.startDate, plan.endDate);
+      production.appendChild(recurRow('Days covered', (covered + 1) + ' days, through ' + spokenDate(plan.endDate)));
+    }
+    var colour = document.createElement('div');
+    colour.className = 'sch-recur-row';
+    var colourKey = document.createElement('span');
+    colourKey.className = 'sch-recur-key';
+    colourKey.textContent = 'Selected colour';
+    var colourVal = document.createElement('span');
+    colourVal.className = 'sch-recur-val';
+    var swatch = document.createElement('span');
+    swatch.className = 'sch-recur-swatch';
+    swatch.style.background = plan.colour;
+    colourVal.appendChild(swatch);
+    colour.appendChild(colourKey);
+    colour.appendChild(colourVal);
+    production.appendChild(colour);
+    var recurrence = document.createElement('section');
+    recurrence.className = 'sch-recur-section';
+    var recurrenceTitle = document.createElement('h3');
+    recurrenceTitle.textContent = 'Recurrence details';
+    recurrence.appendChild(recurrenceTitle);
+    recurrence.appendChild(recurRow('First production date', spokenDate(dates[0])));
+    recurrence.appendChild(recurRow('Repeat frequency', 'Every ' + plan.interval + (plan.interval === 1 ? ' week' : ' weeks')));
+    recurrence.appendChild(recurRow('Final production date', spokenDate(plan.until)));
+    var totalLine = document.createElement('p');
+    totalLine.className = 'sch-recur-total';
+    totalLine.textContent = total + ' ' + noun + ' will be created';
+    recurrence.appendChild(totalLine);
+    recurConfirmBody.appendChild(production);
+    recurConfirmBody.appendChild(recurrence);
+  }
+
+  function openRecurConfirm(match, volume) {
+    if (recurPhase === 'working') return;
+    var dates = currentRecurrence();
+    if (!dates || !dates.length || !draft) {
+      refreshSubmit();
+      return;
+    }
+    recurPlan = {
+      dates: dates.slice(),
+      match: { customer: match.customer, product: match.product, liquidCode: match.liquidCode },
+      volume: volume,
+      day: draft.day,
+      category: draft.category,
+      startOffset: Number(editorStart.value),
+      endOffset: Number(editorEnd.value),
+      colour: selectedColour(),
+      packingFormat: editorFormat.value,
+      interval: Number(editorRecurEvery.value),
+      until: editorRecurUntil.value,
+      startDate: editorStartDate(),
+      endDate: chosenEndDate()
+    };
+    recurPhase = 'review';
+    recurConfirmTitle.textContent = 'Review recurring production bookings';
+    recurConfirmIntro.hidden = false;
+    recurConfirmBody.hidden = false;
+    fillRecurSummary(recurPlan);
+    recurConfirmResult.hidden = true;
+    recurConfirmResult.textContent = '';
+    recurConfirmBack.disabled = false;
+    recurConfirmBack.textContent = 'Go Back';
+    recurConfirmYes.hidden = false;
+    recurConfirmYes.disabled = false;
+    recurConfirmYes.textContent = 'Confirm & Create Blocks';
+    recurConfirm.hidden = false;
+    recurConfirmBack.focus();
+  }
+
+  function closeRecurReview() {
+    if (recurPhase === 'working') return;
+    recurConfirm.hidden = true;
+    recurPlan = null;
+    recurPhase = '';
+    if (!modal.hidden) editorConfirm.focus();
+  }
+
+  function showRecurOutcome(report) {
+    recurPhase = 'done';
+    recurConfirmIntro.hidden = true;
+    recurConfirmBody.hidden = true;
+    recurConfirmYes.hidden = true;
+    recurConfirmBack.disabled = false;
+    recurConfirmBack.textContent = 'Close';
+    recurConfirmResult.hidden = false;
+    if (report && report.saved >= report.total && report.total > 0) {
+      var noun = report.total === 1 ? 'production block' : 'production blocks';
+      recurConfirmResult.className = 'sch-recur-result';
+      recurConfirmResult.textContent = report.total + ' ' + noun + ' successfully created.';
+    } else {
+      recurConfirmResult.className = 'sch-recur-result is-problem';
+      recurConfirmResult.textContent = report && report.detail
+        ? report.detail
+        : 'The recurring bookings could not be created.';
+    }
+    recurConfirmBack.focus();
+  }
+
+  function confirmRecurSeries() {
+    if (recurPhase !== 'review' || !recurPlan) return;
+    var plan = recurPlan;
+    recurPhase = 'working';
+    recurConfirmResult.hidden = true;
+    recurConfirmYes.disabled = true;
+    recurConfirmBack.disabled = true;
+    recurConfirmYes.textContent = 'Creating\u2026';
+    var pending = createRecurring(plan);
+    if (!pending) {
+      recurPhase = 'review';
+      recurConfirmYes.disabled = false;
+      recurConfirmBack.disabled = false;
+      recurConfirmYes.textContent = 'Confirm & Create Blocks';
+      recurConfirmResult.hidden = false;
+      recurConfirmResult.className = 'sch-recur-result is-problem';
+      recurConfirmResult.textContent = 'The recurring bookings could not be created. Nothing from this attempt was kept.';
+      return;
+    }
+    recurPlan = null;
+    pending.then(showRecurOutcome, function () {
+      showRecurOutcome(null);
+    });
   }
 
   function confirmEditor() {
@@ -1232,7 +1524,7 @@
     if (editorMode === 'add') {
       if (!draft) return;
       if (view === 'production' && editorRecurOn.checked) {
-        createRecurring(match, volume);
+        openRecurConfirm(match, volume);
         return;
       }
       var created = data.addBlock({
@@ -1248,26 +1540,33 @@
         freeText: view === 'appointments' ? editorDetails.value : (view === 'blending' ? editorFree.value : ''),
         volume: view === 'appointments' ? null : volume,
         schedule: view,
-        weekCommencing: draft.weekCommencing
+        weekCommencing: draft.weekCommencing,
+        endDate: view === 'production' ? chosenEndDate() : ''
       });
       if (!created) {
         showFormError(view === 'appointments' ? 'The appointment could not be created.' : (view === 'blending' ? 'The blending booking could not be created.' : 'The production block could not be created.'));
         return;
       }
-      var lane = laneMap[laneKey(created.weekCommencing, created.day, created.category)];
-      if (lane) lane.appendChild(renderBlock(created));
+      attachBlock(created);
       data.persist('block');
-      releaseNight(created.weekCommencing);
-      paintSaturday(boardFor(created.weekCommencing));
+      data.blockWeeks(created).forEach(releaseNight);
+      data.blockWeeks(created).forEach(function (week) { paintSaturday(boardFor(week)); });
       draft = null;
       closeEditor();
       return;
     }
     if (!editingId) return;
+    var before = data.getBlock(editingId);
+    var nights = before ? data.blockWeeks(before) : [];
     var updated = data.updateBlock(editingId, productPatch(match, volume));
-    if (updated) placeBlock(updated);
+    if (updated) {
+      placeBlock(updated);
+      data.blockWeeks(updated).forEach(function (week) {
+        if (nights.indexOf(week) === -1) nights.push(week);
+      });
+    }
     data.persist('block');
-    if (updated) releaseNight(updated.weekCommencing);
+    nights.forEach(releaseNight);
     closeEditor();
   }
 
@@ -1293,6 +1592,7 @@
       : (blending
         ? (adding ? 'Create blending booking' : 'Edit blending booking')
         : (adding ? 'Create production block' : 'Edit production block'));
+    syncSpan();
   }
 
   function openEditor(id, mode) {
@@ -1308,13 +1608,14 @@
     editorCategory = block.category;
     draft = null;
     editorSnapshot = copyBlock(block);
+    editorSpanOn.checked = !!block.endDate;
+    editorSpanEnd.value = block.endDate || '';
     setEditorMode(mode);
     if (editorBlockType === 'cip') {
       editorTitle.textContent = 'CIP';
       editorConfirm.textContent = 'Save changes';
     }
-    var node = blockElement(id);
-    if (node) node.classList.add('is-editing');
+    markBlockChrome(id);
     filling = true;
     editorLane.textContent = weekHeading(block.weekCommencing) + ' · ' + dayLabel(block.day) + ' · ' + categoryLabel(block.category);
     fillForm(block.customer, block.product, block.packingFormat);
@@ -1351,6 +1652,8 @@
     editorRecurOn.checked = false;
     editorRecurEvery.value = '';
     editorRecurUntil.value = '';
+    editorSpanOn.checked = false;
+    editorSpanEnd.value = '';
     setEditorMode('add');
     filling = true;
     editorLane.textContent = weekHeading(draft.weekCommencing) + ' · ' + dayLabel(day) + ' · ' + categoryLabel(category);
@@ -1373,13 +1676,21 @@
 
   function applyTimes(start, end) {
     if (!editingId) return;
-    var updated = data.updateBlock(editingId, { startOffset: start, endOffset: end });
+    var patch = { startOffset: start, endOffset: end };
+    if (view === 'production' && editorBlockType !== 'cip') patch.endDate = chosenEndDate();
+    var previous = data.getBlock(editingId);
+    var nights = previous ? data.blockWeeks(previous) : [];
+    var updated = data.updateBlock(editingId, patch);
     if (!updated) return;
-    paint(blockElement(editingId), updated);
-    previewNight(updated.weekCommencing);
+    placeBlock(updated);
+    data.blockWeeks(updated).forEach(function (week) {
+      if (nights.indexOf(week) === -1) nights.push(week);
+    });
+    nights.forEach(previewNight);
     filling = true;
     fillEndOptions(updated.startOffset, updated.endOffset);
     editorStart.value = String(updated.startOffset);
+    if (updated.endDate) editorEnd.value = String(updated.endOffset);
     filling = false;
     refreshDuration(updated);
   }
@@ -1400,29 +1711,35 @@
       }
     } catch (err) { /* capture may already be gone */ }
 
-    var node = info.id ? blockElement(info.id) : null;
-    if (node) node.classList.remove('is-active');
+    if (info.id) blockElements(info.id).forEach(function (node) { node.classList.remove('is-active'); });
     clearDropTarget();
 
     if (!commit) {
-      var movedWeek = null;
+      var movedWeeks = [];
       if (info.kind !== 'create' && info.id) {
         var current = data.getBlock(info.id);
-        movedWeek = current && current.weekCommencing !== info.week ? current.weekCommencing : null;
+        if (current) movedWeeks = data.blockWeeks(current);
         var restored = data.updateBlock(info.id, {
           day: info.day,
           category: info.category,
           weekCommencing: info.week,
           startOffset: info.startOffset,
           endOffset: info.endOffset,
-          laneSpan: info.laneSpan
+          laneSpan: info.laneSpan,
+          endDate: info.endDate || ''
         });
-        if (restored) placeBlock(restored);
+        if (restored) {
+          placeBlock(restored);
+          data.blockWeeks(restored).forEach(function (week) {
+            if (movedWeeks.indexOf(week) === -1) movedWeeks.push(week);
+          });
+        }
       }
-      applyNightWeek(info.week);
-      if (movedWeek) applyNightWeek(movedWeek);
-      paintSaturday(boardFor(info.week));
-      if (movedWeek) paintSaturday(boardFor(movedWeek));
+      if (movedWeeks.indexOf(info.week) === -1) movedWeeks.push(info.week);
+      movedWeeks.forEach(function (week) {
+        applyNightWeek(week);
+        paintSaturday(boardFor(week));
+      });
       return;
     }
 
@@ -1438,12 +1755,18 @@
       block.day !== info.day ||
       block.category !== info.category ||
       block.weekCommencing !== info.week ||
+      (block.endDate || '') !== (info.endDate || '') ||
       (block.laneSpan || 1) !== (info.laneSpan || 1);
     if (changed) data.persist('block');
-    releaseNight(info.week);
-    if (block.weekCommencing !== info.week) releaseNight(block.weekCommencing);
-    paintSaturday(boardFor(info.week));
-    if (block.weekCommencing !== info.week) paintSaturday(boardFor(block.weekCommencing));
+    var nights = data.blockWeeks(block);
+    if (nights.indexOf(info.week) === -1) nights.push(info.week);
+    Object.keys(info.nightAtStart || {}).forEach(function (week) {
+      if (nights.indexOf(week) === -1) nights.push(week);
+    });
+    nights.forEach(function (week) {
+      releaseNight(week);
+      paintSaturday(boardFor(week));
+    });
     if (!changed) openEditor(info.id, 'edit');
   }
 
@@ -1516,7 +1839,69 @@
     var start = drag.startOffset;
     var end = drag.endOffset;
     var patch = {};
-    if (drag.kind === 'lanes-west' || drag.kind === 'lanes-east') {
+    if (drag.endDate && (drag.kind === 'move' || drag.kind === 'start' || drag.kind === 'end')) {
+      var originDate = data.blockDate(drag.week, drag.day);
+      if (drag.kind === 'move') {
+        var minDelta = Math.max(-drag.startOffset, 60 - drag.endOffset);
+        var maxDelta = Math.min(data.DAY_LENGTH - 60 - drag.startOffset, data.DAY_LENGTH - drag.endOffset);
+        var applied = clamp(delta, minDelta, maxDelta);
+        var lane = laneUnderPoint(clientX, clientY);
+        if (lane && lane.dataset.category !== drag.category) lane = null;
+        clearDropTarget();
+        if (lane && lane.dataset.week !== drag.week) applied = 0;
+        start = drag.startOffset + applied;
+        end = drag.endOffset + applied;
+        patch.endDate = drag.endDate;
+        if (lane) {
+          var dropDate = data.blockDate(lane.dataset.week, lane.dataset.day);
+          var shift = data.daysBetween(drag.grabDate, dropDate);
+          var newStart = shift == null ? '' : data.addDaysISO(originDate, shift);
+          var newEnd = shift == null ? '' : data.addDaysISO(drag.endDate, shift);
+          var startId = data.dayIdFor(newStart);
+          var endId = data.dayIdFor(newEnd);
+          if (startId && endId) {
+            var startOn = data.parseISODate(newStart);
+            patch.day = startId;
+            patch.weekCommencing = data.mondayISO(startOn);
+            patch.endDate = newEnd;
+          }
+          lane.classList.add('is-drop-target');
+          drag.lane = lane;
+        }
+      } else if (drag.kind === 'start') {
+        end = drag.endOffset;
+        patch.endDate = drag.endDate;
+        start = clamp(drag.startOffset + delta, 0, data.DAY_LENGTH - 60);
+        var startLane = laneUnderPoint(clientX, clientY);
+        if (startLane && startLane.dataset.category === drag.category) {
+          var earlier = data.blockDate(startLane.dataset.week, startLane.dataset.day);
+          if (earlier && earlier < drag.endDate && earlier !== originDate && data.dayIdFor(earlier)) {
+            var earlierDate = data.parseISODate(earlier);
+            patch.day = data.dayIdFor(earlier);
+            patch.weekCommencing = data.mondayISO(earlierDate);
+            start = clamp(hourAt(startLane, clientY) * 60, 0, data.DAY_LENGTH - 60);
+          } else if (earlier === drag.endDate) {
+            patch.endDate = '';
+            start = clamp(hourAt(startLane, clientY) * 60, 0, drag.endOffset - 60);
+          }
+        }
+      } else {
+        start = drag.startOffset;
+        end = clamp(drag.endOffset + delta, 60, data.DAY_LENGTH);
+        patch.endDate = drag.endDate;
+        var endLane = laneUnderPoint(clientX, clientY);
+        if (endLane && endLane.dataset.category === drag.category) {
+          var later = data.blockDate(endLane.dataset.week, endLane.dataset.day);
+          if (later && later !== drag.endDate && later > originDate && data.dayIdFor(later) && data.daysBetween(originDate, later) <= 28) {
+            patch.endDate = later;
+            end = clamp((hourAt(endLane, clientY) + 1) * 60, 60, data.DAY_LENGTH);
+          } else if (later === originDate) {
+            patch.endDate = '';
+            end = clamp((hourAt(endLane, clientY) + 1) * 60, drag.startOffset + 60, data.DAY_LENGTH);
+          }
+        }
+      }
+    } else if (drag.kind === 'lanes-west' || drag.kind === 'lanes-east') {
       var edge = laneIndexAt(drag.week, drag.day, clientX);
       var far = drag.startIndex + drag.laneSpan - 1;
       if (drag.kind === 'lanes-east') {
@@ -1583,15 +1968,29 @@
     var updated = data.updateBlock(drag.id, patch);
     if (updated) {
       placeBlock(updated);
-      if (drag.nightAtStart[updated.weekCommencing] === undefined) {
-        drag.nightAtStart[updated.weekCommencing] = othersNeedNight(updated.weekCommencing, drag.id);
-      }
-      if (updated.weekCommencing === drag.week && (drag.nightAtStart[drag.week] || data.needsNight(updated.endOffset))) {
-        previewNight(updated.weekCommencing);
+      if (drag.endDate || updated.endDate) {
+        var covered = data.blockWeeks(updated);
+        covered.forEach(function (week) {
+          if (drag.nightAtStart[week] === undefined) {
+            drag.nightAtStart[week] = othersNeedNight(week, drag.id);
+          }
+          if (drag.nightAtStart[week] || data.bookingNeedsNight(updated)) previewNight(week);
+          else applyNightWeek(week);
+        });
+        Object.keys(drag.nightAtStart).forEach(function (week) {
+          if (covered.indexOf(week) === -1) restoreDragNight(week);
+        });
       } else {
-        applyNightWeek(updated.weekCommencing);
+        if (drag.nightAtStart[updated.weekCommencing] === undefined) {
+          drag.nightAtStart[updated.weekCommencing] = othersNeedNight(updated.weekCommencing, drag.id);
+        }
+        if (updated.weekCommencing === drag.week && (drag.nightAtStart[drag.week] || data.needsNight(updated.endOffset))) {
+          previewNight(updated.weekCommencing);
+        } else {
+          applyNightWeek(updated.weekCommencing);
+        }
+        if (previousWeek && previousWeek !== updated.weekCommencing) restoreDragNight(previousWeek);
       }
-      if (previousWeek && previousWeek !== updated.weekCommencing) restoreDragNight(previousWeek);
     }
   }
 
@@ -1666,22 +2065,24 @@
         y: event.clientY,
         moved: false,
         lane: lane,
-        week: lane.dataset.week,
-        day: lane.dataset.day,
+        week: moving ? moving.weekCommencing : lane.dataset.week,
+        day: moving ? moving.day : lane.dataset.day,
         category: moving ? moving.category : lane.dataset.category,
         laneSpan: moving && moving.laneSpan ? moving.laneSpan : 1,
         startIndex: Math.max(0, categoryIndex(moving ? moving.category : lane.dataset.category)),
         grabOffset: 0,
-        startOffset: Number(blockNode.dataset.start),
-        endOffset: Number(blockNode.dataset.end),
+        startOffset: moving ? moving.startOffset : Number(blockNode.dataset.start),
+        endOffset: moving ? moving.endOffset : Number(blockNode.dataset.end),
+        endDate: moving && moving.endDate ? moving.endDate : '',
+        grabDate: data.blockDate(lane.dataset.week, lane.dataset.day),
         nightAtStart: {}
       };
       if (cip) {
         var hitIndex = laneIndexAt(drag.week, drag.day, event.clientX);
         drag.grabOffset = Math.max(0, Math.min(drag.laneSpan - 1, hitIndex - drag.startIndex));
       }
-      drag.nightAtStart[lane.dataset.week] = weekNeedsNight(lane.dataset.week);
-      blockNode.classList.add('is-active');
+      drag.nightAtStart[drag.week] = weekNeedsNight(drag.week);
+      blockElements(drag.id).forEach(function (node) { node.classList.add('is-active'); });
     } else {
       drag = {
         kind: 'create',
@@ -1754,7 +2155,8 @@
     for (var i = 0; i < blocks.length; i++) {
       if (ignoreId && blocks[i].id === ignoreId) continue;
       if ((blocks[i].schedule || 'production') !== view) continue;
-      if (blocks[i].weekCommencing === week && data.needsNight(blocks[i].endOffset)) return true;
+      if (!data.bookingNeedsNight(blocks[i])) continue;
+      if (data.blockWeeks(blocks[i]).indexOf(week) !== -1) return true;
     }
     return false;
   }
@@ -2154,6 +2556,31 @@
       syncRecur();
       refreshSubmit();
     });
+    editorSpanOn.addEventListener('change', function () {
+      syncSpan();
+      var start = Number(editorStart.value);
+      var end = Number(editorEnd.value);
+      if (!chosenEndDate() && end <= start) end = Math.min(start + 60, data.DAY_LENGTH);
+      if (editorMode === 'add' && draft) {
+        draft.endOffset = end;
+        refreshEndChoices(start, end);
+        refreshDuration(draft);
+      } else if (editingId) {
+        applyTimes(start, end);
+      } else {
+        refreshEndChoices(start, end);
+      }
+      refreshSubmit();
+    });
+    editorSpanEnd.addEventListener('change', function () {
+      var start = Number(editorStart.value);
+      var end = Number(editorEnd.value);
+      if (editorMode === 'add' && draft) {
+        refreshEndChoices(start, end);
+        refreshDuration(draft);
+      } else if (editingId) applyTimes(start, end);
+      refreshSubmit();
+    });
     editorRecurEvery.addEventListener('change', refreshSubmit);
     editorRecurUntil.addEventListener('change', refreshSubmit);
 
@@ -2253,12 +2680,10 @@
       if (editorMode === 'add' && draft) {
         var start = Number(editorStart.value);
         var end = Number(editorEnd.value);
-        if (end <= start) end = Math.min(start + 60, data.DAY_LENGTH);
+        if (end <= start && !chosenEndDate()) end = Math.min(start + 60, data.DAY_LENGTH);
         draft.startOffset = start;
         draft.endOffset = end;
-        filling = true;
-        fillEndOptions(start, end);
-        filling = false;
+        refreshEndChoices(start, end);
         refreshDuration(draft);
         return;
       }
@@ -2266,7 +2691,7 @@
       var block = data.getBlock(editingId);
       var nextStart = Number(editorStart.value);
       var nextEnd = block.endOffset;
-      if (nextEnd <= nextStart) nextEnd = Math.min(nextStart + 60, data.DAY_LENGTH);
+      if (nextEnd <= nextStart && !chosenEndDate()) nextEnd = Math.min(nextStart + 60, data.DAY_LENGTH);
       applyTimes(nextStart, nextEnd);
     });
 
@@ -2286,24 +2711,24 @@
       if (!editingId || editorMode !== 'edit') return;
       var id = editingId;
       var existing = data.getBlock(id);
-      var week = existing && existing.weekCommencing;
+      var weeks = existing ? data.blockWeeks(existing) : [];
       closeEditor();
       data.removeBlock(id);
       data.persist('block');
-      var node = blockElement(id);
-      if (node) {
-        var span = node.parentElement;
-        if (span && span.classList.contains('sch-cip-span')) span.remove();
-        else node.remove();
-      }
-      if (week) {
+      removeBlockNodes(id);
+      weeks.forEach(function (week) {
         releaseNight(week);
         paintSaturday(boardFor(week));
-      }
+      });
     });
 
     editorDismiss.addEventListener('click', dismissEditor);
     editorConfirm.addEventListener('click', confirmEditor);
+    recurConfirmBack.addEventListener('click', closeRecurReview);
+    recurConfirmYes.addEventListener('click', confirmRecurSeries);
+    recurConfirm.addEventListener('pointerdown', function (event) {
+      if (event.target === recurConfirm) closeRecurReview();
+    });
     modal.addEventListener('pointerdown', function (event) {
       if (event.target === modal) dismissEditor();
     });
@@ -2317,6 +2742,10 @@
     }
     if (cipChoice && !cipChoice.hidden) {
       closeCipChoice();
+      return;
+    }
+    if (recurConfirm && !recurConfirm.hidden) {
+      closeRecurReview();
       return;
     }
     if (drag) {

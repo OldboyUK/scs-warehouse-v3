@@ -138,6 +138,96 @@
     return dates;
   }
 
+  function daysBetween(startISO, endISO) {
+    var start = parseISODate(startISO);
+    var end = parseISODate(endISO);
+    if (!start || !end) return null;
+    var ms = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate()) -
+      Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+    return Math.round(ms / 86400000);
+  }
+
+  function dayIdFor(iso) {
+    var date = parseISODate(iso);
+    if (!date || date.getDay() === 0) return '';
+    return DAYS[date.getDay() - 1].id;
+  }
+
+  // A blank end date means the booking finishes on its start day.
+  function storedEndDate(input, weekCommencing, day, schedule, blockType) {
+    if (schedule && schedule !== 'production') return '';
+    if (blockType === 'cip') return '';
+    var start = blockDate(weekCommencing, day);
+    var raw = input && typeof input.endDate === 'string' ? input.endDate.trim() : '';
+    var parsed = parseISODate(raw);
+    if (!start || !parsed) return '';
+    var end = dateISO(parsed);
+    if (end <= start || parsed.getDay() === 0) return '';
+    var span = daysBetween(start, end);
+    if (span == null || span > 28) return '';
+    return end;
+  }
+
+  function blockSegments(block) {
+    if (!block) return [];
+    var startOffset = block.startOffset != null ? block.startOffset : clockToOffset(block.startTime, false);
+    var endOffset = block.endOffset != null ? block.endOffset : clockToOffset(block.endTime, true);
+    var startDate = blockDate(block.weekCommencing, block.day);
+    var endDate = storedEndDate(block, block.weekCommencing, block.day, block.schedule, block.blockType);
+    if (!startDate || startOffset == null || endOffset == null) return [];
+    if (!endDate) {
+      return [{
+        weekCommencing: block.weekCommencing,
+        day: block.day,
+        startOffset: startOffset,
+        endOffset: endOffset,
+        role: 'only'
+      }];
+    }
+    var segments = [];
+    var cursor = startDate;
+    var guard = 0;
+    while (cursor && cursor <= endDate && guard < 40) {
+      guard += 1;
+      var date = parseISODate(cursor);
+      if (date && date.getDay() !== 0) {
+        var start = cursor === startDate ? startOffset : 0;
+        var finish = cursor === endDate ? endOffset : DAY_LENGTH;
+        var role = cursor === startDate ? 'first' : (cursor === endDate ? 'last' : 'middle');
+        if (finish > start) {
+          segments.push({
+            weekCommencing: mondayISO(date),
+            day: dayIdFor(cursor),
+            startOffset: start,
+            endOffset: finish,
+            role: role
+          });
+        }
+      }
+      cursor = addDaysISO(cursor, 1);
+    }
+    return segments;
+  }
+
+  function blockWeeks(block) {
+    var seen = {};
+    var weeks = [];
+    blockSegments(block).forEach(function (segment) {
+      if (!segment.weekCommencing || seen[segment.weekCommencing]) return;
+      seen[segment.weekCommencing] = true;
+      weeks.push(segment.weekCommencing);
+    });
+    return weeks;
+  }
+
+  function bookingNeedsNight(block) {
+    var segments = blockSegments(block);
+    for (var i = 0; i < segments.length; i++) {
+      if (needsNight(segments[i].endOffset)) return true;
+    }
+    return false;
+  }
+
   function mondayISO(from) {
     var date = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     var weekday = date.getDay();
@@ -328,6 +418,17 @@
       end - start >= 60;
   }
 
+  function validClock(offset, isEnd) {
+    if (!Number.isInteger(offset) || offset % 60 !== 0) return false;
+    if (isEnd) return offset >= 60 && offset <= DAY_LENGTH;
+    return offset >= 0 && offset <= DAY_LENGTH - 60;
+  }
+
+  function offsetsFit(start, end, endDate) {
+    if (endDate) return validClock(start, false) && validClock(end, true);
+    return validOffsets(start, end);
+  }
+
   function channel(pair) {
     var value = parseInt(pair, 16) / 255;
     if (value <= 0.04045) return value / 12.92;
@@ -424,6 +525,7 @@
       schedule: scheduleKind(block.schedule),
       blockType: blockKind(block.blockType),
       laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
+      endDate: block.endDate || '',
       text: displayText(block),
       backgroundColour: blockKind(block.blockType) === 'cip' ? CIP_COLOUR : block.backgroundColour,
       version: block.version || 0
@@ -437,11 +539,13 @@
     if (!dayIds[item.day] || !allowed[item.category]) return null;
     var start = clockToOffset(item.startTime, false);
     var end = clockToOffset(item.endTime, true);
-    if (!validOffsets(start, end)) return null;
+    var week = canonicalWeek(item.weekCommencing) || fallbackWeek || mondayISO(new Date());
+    var blockType = item.blockType === 'cip' && schedule === 'production' ? 'cip' : 'booking';
+    var endDate = storedEndDate(item, week, item.day, schedule, blockType);
+    if (!offsetsFit(start, end, endDate)) return null;
     var id = String(item.id || '');
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(id) || seen[id]) id = newId();
     seen[id] = true;
-    var blockType = item.blockType === 'cip' && schedule === 'production' ? 'cip' : 'booking';
     var cip = blockType === 'cip';
     var customer = schedule === 'appointments' || cip ? '' : (cleanLine(item.customer, 500) || cleanLine(item.companyName, 500));
     var product = schedule === 'appointments' || cip ? '' : (cleanLine(item.product, 500) || cleanLine(item.productName, 500));
@@ -457,7 +561,7 @@
     }
     return {
       id: id,
-      weekCommencing: canonicalWeek(item.weekCommencing) || fallbackWeek || mondayISO(new Date()),
+      weekCommencing: week,
       day: item.day,
       category: item.category,
       startTime: offsetToClock(start),
@@ -472,6 +576,7 @@
       schedule: schedule,
       blockType: blockType,
       laneSpan: cleanLaneSpan(item.category, item.laneSpan, blockType),
+      endDate: endDate,
       backgroundColour: cip ? CIP_COLOUR : normaliseColour(item.backgroundColour),
       version: Number(item.version) || 0
     };
@@ -613,12 +718,14 @@
     var schedule = scheduleKind(input.schedule);
     var allowed = categoriesFor(schedule);
     if (!dayIds[input.day] || !allowed[input.category]) return null;
-    if (!validOffsets(input.startOffset, input.endOffset)) return null;
     var blockType = input.blockType === 'cip' && schedule === 'production' ? 'cip' : 'booking';
     var cip = blockType === 'cip';
+    var week = canonicalWeek(input.weekCommencing) || state.weekCommencing;
+    var endDate = storedEndDate(input, week, input.day, schedule, blockType);
+    if (!offsetsFit(input.startOffset, input.endOffset, endDate)) return null;
     var block = {
       id: newId(),
-      weekCommencing: canonicalWeek(input.weekCommencing) || state.weekCommencing,
+      weekCommencing: week,
       day: input.day,
       category: input.category,
       startTime: offsetToClock(input.startOffset),
@@ -634,6 +741,7 @@
       schedule: schedule,
       blockType: blockType,
       laneSpan: cleanLaneSpan(input.category, cip ? input.laneSpan : 1, blockType),
+      endDate: endDate,
       version: 0
     };
     state.blocks.push(block);
@@ -678,13 +786,17 @@
       var monday = canonicalWeek(patch.weekCommencing);
       if (monday) block.weekCommencing = monday;
     }
-    if (patch.startOffset !== undefined || patch.endOffset !== undefined) {
+    if (patch.startOffset !== undefined || patch.endOffset !== undefined || patch.endDate !== undefined ||
+        patch.day !== undefined || patch.weekCommencing !== undefined) {
       var current = present(block);
       var start = patch.startOffset !== undefined ? patch.startOffset : current.startOffset;
       var end = patch.endOffset !== undefined ? patch.endOffset : current.endOffset;
-      if (!validOffsets(start, end)) return present(block);
+      var endDate = patch.endDate !== undefined ? patch.endDate : (block.endDate || '');
+      endDate = storedEndDate({ endDate: endDate }, block.weekCommencing, block.day, block.schedule, block.blockType);
+      if (!offsetsFit(start, end, endDate)) return present(block);
       block.startTime = offsetToClock(start);
       block.endTime = offsetToClock(end);
+      block.endDate = endDate;
     }
     return present(block);
   }
@@ -742,6 +854,7 @@
         schedule: scheduleKind(block.schedule),
         blockType: blockKind(block.blockType),
         laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
+        endDate: block.endDate || '',
         version: block.version || 0
       };
     });
@@ -1081,6 +1194,7 @@
       left.schedule === right.schedule && left.volume === right.volume &&
       left.legacyText === right.legacyText && left.backgroundColour === right.backgroundColour &&
       blockKind(left.blockType) === blockKind(right.blockType) &&
+      (left.endDate || '') === (right.endDate || '') &&
       cleanLaneSpan(left.category, left.laneSpan, left.blockType) === cleanLaneSpan(right.category, right.laneSpan, right.blockType);
   }
 
@@ -1383,6 +1497,12 @@
     mondayISO: mondayISO,
     parseISODate: parseISODate,
     blockDate: blockDate,
+    addDaysISO: addDaysISO,
+    daysBetween: daysBetween,
+    dayIdFor: dayIdFor,
+    blockSegments: blockSegments,
+    blockWeeks: blockWeeks,
+    bookingNeedsNight: bookingNeedsNight,
     recurrenceDates: recurrenceDates,
     weekNumber: weekNumber,
     productionInfo: productionInfo,

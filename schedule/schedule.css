@@ -947,6 +947,29 @@
   pointer-events: none;
 }
 
+.prod-block.is-multiday {
+  border-width: 2px;
+}
+
+.prod-block.is-span-first {
+  border-bottom-style: dashed;
+}
+
+.prod-block.is-span-middle {
+  border-top-style: dashed;
+  border-bottom-style: dashed;
+}
+
+.prod-block.is-span-last {
+  border-top-style: dashed;
+}
+
+.prod-block.is-span-first .prod-handle-s,
+.prod-block.is-span-last .prod-handle-n,
+.prod-block.is-span-middle .prod-handle {
+  display: none;
+}
+
 .prod-block.is-conflict {
   border-color: #ff2d2d;
   box-shadow: 0 0 0 2px #ff2d2d, 0 0 12px rgba(255, 36, 36, 0.8);
@@ -1592,6 +1615,87 @@
   color: var(--text-secondary);
   font-size: 0.85rem;
   font-weight: 700;
+}
+
+.sch-recur-review {
+  z-index: 1300;
+}
+
+.sch-recur-intro {
+  margin: 8px 0 0;
+  color: var(--text);
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.sch-recur-body {
+  max-height: min(60vh, 520px);
+  margin-top: 14px;
+  overflow: auto;
+}
+
+.sch-recur-section + .sch-recur-section {
+  margin-top: 16px;
+}
+
+.sch-recur-section h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sch-recur-row {
+  display: grid;
+  grid-template-columns: minmax(108px, 150px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.sch-recur-key {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.sch-recur-val {
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sch-recur-swatch {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.sch-recur-total {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.sch-recur-result {
+  margin: 14px 0 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.sch-recur-result.is-problem {
+  color: #b91c1c;
 }
 
 .schedule-app .sch-swatch.is-selected {
