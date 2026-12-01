@@ -1,4 +1,5 @@
 const core = require('./timekeepingCore');
+const credentials = require('./timekeepingCredentials');
 
 exports.handler = async function (event) {
   try {
@@ -38,32 +39,17 @@ exports.handler = async function (event) {
       }, cookie);
     }
 
-    const authURL = core.getAuthScriptUrl();
-    if (!authURL) {
-      return core.json(500, { result: 'error', message: core.missingAuthUrlMessage() }, cookie);
-    }
-
-    const verifiedText = await core.postScript(authURL, {
-      action: 'timekeeping_verify_employee',
-      username: username,
-      pin: pin
-    });
-    if (core.scriptMissing(verifiedText)) {
-      return core.json(502, {
-        result: 'error',
-        message: 'SCS Auth script needs to be updated and redeployed before clocking can be saved.'
-      }, cookie);
-    }
-
-    const verified = core.parseScript(verifiedText);
-    const confirmed = verified ? core.safeName(verified.username) : '';
-    if (verified && verified.result === 'error') {
+    let verified;
+    try {
+      verified = await credentials.verifyEmployee(username, pin);
+    } catch (err) {
       return core.json(200, {
         result: 'error',
-        message: core.publicMessage(verified.message, 'Unable to check the PIN. Please try again.')
+        message: 'Unable to check the PIN. Please try again.'
       }, cookie);
     }
-    if (!verified || verified.result !== 'success' || !confirmed) {
+    const confirmed = verified && verified.ok ? core.safeName(verified.username) : '';
+    if (!confirmed) {
       return core.json(200, {
         result: 'failure',
         message: 'The PIN does not match this employee. Please try again.'

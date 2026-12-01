@@ -65,7 +65,7 @@ SCS Admin Tasks (AdminTasks.js)
 Time Keeping
 - Administrator sign-in reads the published sheet gid 1818386818 (A2 staff ID, B2 bcrypt PIN hash).
 - Employee sign-in reads the published sheet gid 559712901 (column C staff ID, column D bcrypt PIN hash, column E ACTIVE).
-- Both checks run in Auth.js with the existing bcrypt compare. Hashes are not returned to the browser.
+- Both checks read those published sheets in the Netlify functions and compare the PIN with the same bcrypt.js library used by Auth.js. Hashes are not returned to the browser. Redeploying Auth.js is not required for Time Keeping sign-in.
 - Clocking rows are appended to spreadsheet 1cA-BHIu3cOora4XfDZuRlwXyRc-x7troiI7arnmM04Q, worksheet "Time Records" (gid 369448332), through the existing HR web app.
 - Columns written: A username, B script/spreadsheet date and time, C clock action, D comment, E "Pin". Column F is never written.
 - Redeploy Auth.js after copying the latest file. The script now fetches published CSVs, so accept the external-request permission when Google asks.

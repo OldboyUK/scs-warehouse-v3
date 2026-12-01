@@ -502,8 +502,26 @@ async function handlerFlow() {
   const port = await listen(server);
   process.env.AUTH_SCRIPT_URL = 'http://127.0.0.1:' + port + '/auth';
   process.env.HR_SCRIPT_URL = 'http://127.0.0.1:' + port + '/hr';
+  const credentials = require('../netlify/functions/timekeepingCredentials');
+  const adminHash = credentials.hashPinForTests('87654321');
+  const employeeHash = credentials.hashPinForTests('11223344');
+  credentials.usePublishedCsvForTests({
+    admin: 'STAFF ID,PIN Hash,Hint\nTime Keeper,' + adminHash + ',Where is Solitude?\n',
+    employees: [
+      'FIRST NAME,LAST NAME,STAFF ID,PIN Hash,ACTIVE,TEMP PIN',
+      'Jody,R,Jody R,' + employeeHash + ',TRUE,temp-secret'
+    ].join('\n')
+  });
   const authLogin = require('../netlify/functions/authLogin');
+  const adminLookup = require('../netlify/functions/timekeepingAdmin');
   const submit = require('../netlify/functions/submitTimeRecord');
+
+  const listed = await adminLookup.handler(handlerEvent('GET'));
+  const listedBody = JSON.parse(listed.body);
+  assertEqual(listedBody.result, 'success', 'the administrator name loads from the published sheet');
+  assertEqual(listedBody.username, 'Time Keeper', 'the only administrator is filled from cell A2');
+  assert(listed.body.indexOf(adminHash) === -1, 'the administrator lookup does not return the PIN hash');
+  assert(listed.body.indexOf('Solitude') === -1, 'the administrator lookup does not return the hint');
 
   const ordinary = await authLogin.handler(handlerEvent('POST', JSON.stringify({ username: 'Alex', pin: '12345678' })));
   const ordinaryUser = session.verifySession(cookieToken(ordinary));
@@ -512,12 +530,15 @@ async function handlerFlow() {
   assert(ordinaryUser.expiresAt - Date.now() < session.SESSION_MS + 1000, 'normal login keeps the eight hour session');
 
   const station = await authLogin.handler(handlerEvent('POST', JSON.stringify({
-    username: 'Alex Admin',
+    username: 'Time Keeper',
     pin: '87654321',
     timekeepingAdmin: true
   })));
+  const stationBody = JSON.parse(station.body);
+  assertEqual(stationBody.username, 'Time Keeper', 'Time Keeping login keeps the published administrator name');
+  assert(station.body.indexOf(adminHash) === -1, 'Time Keeping login does not return the PIN hash');
   const stationUser = session.verifySession(cookieToken(station));
-  assertEqual(stationUser.username, 'Alex Admin', 'Time Keeping login stores the administrator');
+  assertEqual(stationUser.username, 'Time Keeper', 'Time Keeping login stores the administrator');
   assertEqual(stationUser.role, 'timekeeping', 'Time Keeping login is a station session');
   const stationCookie = station.headers['Set-Cookie'];
 
@@ -538,7 +559,7 @@ async function handlerFlow() {
   assertEqual(JSON.parse(wrong.body).result, 'failure', 'the handler rejects an incorrect employee PIN');
   assertEqual(calls.filter(function (call) { return call.action === 'timekeeping_clock'; }).length, 0, 'an incorrect PIN does not write a row');
   const wrongUser = session.verifySession(cookieToken(wrong));
-  assertEqual(wrongUser.username, 'Alex Admin', 'a rejected PIN leaves the administrator signed in');
+  assertEqual(wrongUser.username, 'Time Keeper', 'a rejected PIN leaves the administrator signed in');
   assertEqual(wrongUser.role, 'timekeeping', 'a rejected PIN does not change the session role');
 
   const actions = ['Clock into work', 'Start break', 'End break', 'Clock out from work'];
@@ -557,10 +578,12 @@ async function handlerFlow() {
     assertEqual(data.username, 'Jody R', 'the employee name is recorded without replacing the administrator');
     assertEqual(data.recordedAt, '01/12/2026 16:45:07', 'the server time is returned');
     const kept = session.verifySession(cookieToken(response));
-    assertEqual(kept.username, 'Alex Admin', 'saving a record refreshes the administrator, not the employee');
+    assertEqual(kept.username, 'Time Keeper', 'saving a record refreshes the administrator, not the employee');
     assertEqual(kept.role, 'timekeeping', 'saving a record keeps the station session');
   }
 
+  assertEqual(calls.filter(function (call) { return call.action === 'timekeeping_admin_login'; }).length, 0, 'administrator PIN checks stay off the Apps Script login');
+  assertEqual(calls.filter(function (call) { return call.action === 'timekeeping_verify_employee'; }).length, 0, 'employee PIN checks stay off the Apps Script login');
   const clockCalls = calls.filter(function (call) { return call.action === 'timekeeping_clock'; });
   assertEqual(clockCalls.length, 4, 'each accepted action is written once');
   assertEqual(new URLSearchParams(clockCalls[0].body).get('comments'), '', 'NO stores a blank comment');

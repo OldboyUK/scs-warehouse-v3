@@ -1,12 +1,24 @@
 const fetch = require('node-fetch');
 const { getAuthScriptUrl, missingAuthUrlMessage } = require('./scriptConfig');
 const session = require('./session');
+const credentials = require('./timekeepingCredentials');
 const SHARED_TOKEN = 'J4PAN88';
 
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') {
       return { statusCode: 405, body: JSON.stringify({ result: 'failure' }) };
+    }
+
+    let payload = {};
+    try {
+      payload = JSON.parse(event.body || '{}');
+    } catch (_) {
+      return { statusCode: 400, body: JSON.stringify({ result: 'failure' }) };
+    }
+
+    if (payload.timekeepingAdmin === true) {
+      return timekeepingAdminLogin(event, payload);
     }
 
     const scriptURL = getAuthScriptUrl();
@@ -17,16 +29,8 @@ exports.handler = async function (event) {
       };
     }
 
-    let payload = {};
-    try {
-      payload = JSON.parse(event.body || '{}');
-    } catch (_) {
-      return { statusCode: 400, body: JSON.stringify({ result: 'failure' }) };
-    }
-
-    const timekeepingAdmin = payload.timekeepingAdmin === true;
     const body = new URLSearchParams();
-    body.append('action', timekeepingAdmin ? 'timekeeping_admin_login' : 'auth_login');
+    body.append('action', 'auth_login');
     body.append('username', String(payload.username || '').trim());
     body.append('pin', String(payload.pin || '').trim());
     body.append('token', SHARED_TOKEN);
@@ -54,15 +58,8 @@ exports.handler = async function (event) {
     try { parsed = JSON.parse(text); } catch (err) { parsed = null; }
     let cookie = '';
     if (parsed && parsed.result === 'success') {
-      if (timekeepingAdmin) {
-        const name = String(parsed.username || payload.username || '').trim();
-        const exp = Date.now() + session.TIMEKEEPING_SESSION_MS;
-        const token = session.signSession(name, exp, 'timekeeping');
-        if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event), session.TIMEKEEPING_SESSION_MS);
-      } else {
-        const token = session.signSession(String(payload.username || '').trim());
-        if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event));
-      }
+      const token = session.signSession(String(payload.username || '').trim());
+      if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event));
     }
 
     return session.cookieResponse(response.status || 200, text, cookie);
@@ -71,3 +68,39 @@ exports.handler = async function (event) {
     return { statusCode: 500, body: JSON.stringify({ result: 'failure' }) };
   }
 };
+
+async function timekeepingAdminLogin(event, payload) {
+  const username = String(payload.username || '').trim();
+  const pin = String(payload.pin || '').trim();
+  let checked = { ok: false };
+  try {
+    checked = await credentials.verifyAdmin(username, pin);
+  } catch (err) {
+    return {
+      statusCode: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({
+        result: 'error',
+        message: 'The administrator account could not be loaded.'
+      })
+    };
+  }
+
+  if (!checked.ok || !checked.username) {
+    return {
+      statusCode: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({ result: 'failure' })
+    };
+  }
+
+  const exp = Date.now() + session.TIMEKEEPING_SESSION_MS;
+  const token = session.signSession(checked.username, exp, 'timekeeping');
+  const cookie = token
+    ? session.cookieHeader(token, session.requestIsSecure(event), session.TIMEKEEPING_SESSION_MS)
+    : '';
+  return session.cookieResponse(200, JSON.stringify({
+    result: 'success',
+    username: checked.username
+  }), cookie);
+}
