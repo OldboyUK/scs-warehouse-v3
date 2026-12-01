@@ -8,7 +8,6 @@
     return;
   }
 
-  const adminName = document.getElementById('adminName');
   const logoutBtn = document.getElementById('logoutBtn');
   const backBtn = document.getElementById('backBtn');
   const errorEl = document.getElementById('tkError');
@@ -31,8 +30,6 @@
   let saving = false;
   let confirmTimer = null;
   let logoutTimer = null;
-
-  adminName.textContent = SCSAuth.getUsername() || 'Administrator';
 
   logoutBtn.addEventListener('click', function () {
     if (logoutBtn.getAttribute('data-confirm') !== 'yes') {
