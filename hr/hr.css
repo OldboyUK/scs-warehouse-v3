@@ -186,6 +186,16 @@ html[data-theme="light"] .hr-status-badge--pending {
   color: #B45309;
 }
 
+.hr-status-badge--clock-in {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+
+.hr-status-badge--clock-out {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
 .hr-overtime-summary {
   margin-top: 16px;
 }
@@ -211,6 +221,36 @@ html[data-theme="light"] .hr-status-badge--pending {
   color: var(--text);
   font-weight: 700;
   text-align: right;
+}
+
+/* ===== Staff clock in status ===== */
+.hr-clock-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hr-clock-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 2px solid var(--spinner-track);
+  border-radius: 50%;
+  border-top-color: var(--primary);
+  animation: hr-clock-spin 0.8s linear infinite;
+}
+
+@keyframes hr-clock-spin {
+  to { transform: rotate(360deg); }
+}
+
+.hr-clock-table td:nth-child(4),
+.hr-clock-table th:nth-child(4) {
+  white-space: nowrap;
+}
+
+.hr-clock-blank {
+  color: var(--muted);
 }
 
 /* Keep View Overtime as a real table on phones (no card conversion).
@@ -313,5 +353,77 @@ html[data-theme="light"] .hr-status-badge--pending {
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+  }
+}
+
+/* Staff clock-in table: stacked rows on phones and small tablets. */
+@media (max-width: 700px) {
+  .hr-clock-table {
+    overflow: visible;
+    border: none;
+    background: transparent;
+  }
+
+  .hr-clock-table table {
+    display: block;
+    min-width: 0;
+  }
+
+  .hr-clock-table thead {
+    display: none;
+  }
+
+  .hr-clock-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .hr-clock-table tbody tr {
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .hr-clock-table tbody tr:nth-child(even),
+  .hr-clock-table tbody tr:hover {
+    background: var(--bg);
+  }
+
+  .hr-clock-table tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+  }
+
+  .hr-clock-table tbody tr td:last-child {
+    border-bottom: none;
+  }
+
+  .hr-clock-table tbody td::before {
+    content: attr(data-label);
+    flex: 1 1 42%;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    text-align: left;
+  }
+
+  .hr-clock-table td:nth-child(4),
+  .hr-clock-table th:nth-child(4) {
+    white-space: normal;
+  }
+
+  .hr-clock-table tbody td > span {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 }

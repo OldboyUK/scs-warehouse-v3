@@ -141,6 +141,11 @@
   status = 301
 
 [[redirects]]
+  from = "/hr/staff-clock-in-status"
+  to = "/hr/staff-clock-in-status.html"
+  status = 301
+
+[[redirects]]
   from = "/admin-tasks"
   to = "/admin-tasks/"
   status = 301
