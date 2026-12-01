@@ -32,6 +32,7 @@
  * K parts
  * L Yes when a maintenance request is raised, No when the job is marked completed
  * M hyperlink to the Drive folder named with the maintenance ID
+ * AB Completed when Mark job as completed is chosen. Raising a request does not write AB.
  * A review of an existing request writes only:
  * N signed-in user
  * O assigned owner
@@ -58,7 +59,7 @@
  * Photographs of the work are uploaded into that subfolder.
  * Check Job Status only reads the Submission Log. It shows column B and column AB
  * in the list, then the saved fault, review, parts summary and completion fields
- * for one row. Column AB is never written. Photographs are read from the
+ * for one row. Check Job Status does not write column AB. Photographs are read from the
  * existing Requests and Work Undertaken folders and are not changed.
  * No column or header is added. A formula in column A that displays nothing
  * is an available ID cell.
@@ -313,8 +314,10 @@ function createFault_(value) {
   var written = [];
   try {
     alignFault_(sheet, row, cells, written);
+    applyCompletedStatus_(sheet, row, value.maintenanceRequest, written);
     SpreadsheetApp.flush();
     verifyTextCells_(sheet, row, cells);
+    if (value.maintenanceRequest === 'No') verifyTextCells_(sheet, row, [{ col: STATUS_COL, value: 'Completed' }]);
     if (findIdRows_(sheet, maintenanceId).length !== 1) {
       throw new Error('The maintenance ID could not be confirmed.');
     }
@@ -540,6 +543,37 @@ function writeFormulaCell_(sheet, row, col, formula, written) {
     format: range.getNumberFormat()
   });
   range.setFormula(formula);
+}
+
+function applyCompletedStatus_(sheet, row, maintenanceRequest, written) {
+  if (maintenanceRequest !== 'No') return;
+  if (row < 2) throw new Error('Refusing to write on the header row.');
+  var range = sheet.getRange(row, STATUS_COL);
+  var formula = String(range.getFormula() || '');
+  if (formula.toUpperCase().replace(/\s/g, '').indexOf('ARRAYFORMULA(') !== -1) {
+    throw new Error('Column AB contains an array formula. Nothing was overwritten.');
+  }
+  if (formula.trim() !== '') {
+    throw new Error('Column AB contains a formula. It was not overwritten.');
+  }
+  var current = normalizeStored_(range.getValue());
+  if (current === 'Completed') return;
+  if (current !== '') {
+    var err = new Error('Row ' + row + ' already has different data in column AB. It was not overwritten.');
+    err.conflict = true;
+    throw err;
+  }
+  var stored = {
+    sheet: sheet,
+    row: row,
+    col: STATUS_COL,
+    formula: formula,
+    value: range.getValue(),
+    format: range.getNumberFormat()
+  };
+  written.push(stored);
+  range.setNumberFormat('@');
+  range.setValue('Completed');
 }
 
 function writeTextCell_(sheet, row, col, value, written) {

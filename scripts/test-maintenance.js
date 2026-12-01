@@ -595,6 +595,7 @@ function testSheetWrites() {
   assertEqual(cell(3, 10), 'Guard missing from the filler', 'description is written to column J');
   assertEqual(cell(3, 11), 'Guard', 'parts are written to column K');
   assertEqual(cell(3, 12), 'Yes', 'raising a request writes Yes to column L');
+  assertEqual(cell(3, 28), '', 'raising a request does not write column AB');
   assert(String(formula(3, 13)).indexOf('HYPERLINK') !== -1, 'column M is a hyperlink');
   assert(String(formula(3, 13)).indexOf(driveNamed('MA0010')[0].id) !== -1, 'column M links to the job folder');
   assertEqual(driveNamed('MA0010 | Requests').length, 1, 'the Requests folder is created');
@@ -690,6 +691,15 @@ function testSheetWrites() {
   assertEqual(cell(2, 7), 'Loose cable', 'free-text equipment is saved');
   assertEqual(cell(2, 8), 'Unsure', 'unsure priority is shortened');
   assertEqual(cell(2, 12), 'No', 'marking the job completed writes No to column L');
+  assertEqual(cell(2, 28), 'Completed', 'marking the job completed writes Completed to column AB');
+  assertEqual(world.sheet.getRange(2, 28).getNumberFormat(), '@', 'Completed is stored as text');
+
+  fresh();
+  world.sheet.seed(2, 28, { formula: '=A2', value: '' });
+  const statusFormula = post({ submissionId: 'sub-status-formula', maintenanceRequest: 'No' });
+  assertEqual(statusFormula.result, 'error', 'a formula in column AB stops the completed status write');
+  assertEqual(formula(2, 28), '=A2', 'the column AB formula is not overwritten');
+  assertEqual(cell(2, 1), '', 'a blocked status write does not leave the new report on the sheet');
   assert(cell(2, 6) !== 'Other' && cell(2, 7) !== 'Other', 'the word Other is not saved');
 
   fresh();
