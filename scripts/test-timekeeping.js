@@ -292,7 +292,7 @@ function clock(fields) {
   hrSheet = createSheet();
   hrSheet.cell(2, 1).value = 'Existing Person';
   hrSheet.cell(2, 2).value = '01/01/2026 08:00:00';
-  hrSheet.cell(2, 3).value = 'Clock into work';
+  hrSheet.cell(2, 3).value = 'Clock In';
   hrSheet.cell(2, 4).value = 'keep me';
   hrSheet.cell(2, 5).value = 'Pin';
   hrSheet.cell(2, 6).formula = '=A2';
@@ -300,7 +300,7 @@ function clock(fields) {
   hrSheet.cell(3, 6).formula = '=A3';
   hrSheet.cell(3, 6).value = 'next-formula';
 
-  const saved = clock({ username: 'Jody R', clockAction: 'Clock into work', comments: '' });
+  const saved = clock({ username: 'Jody R', clockAction: 'Clock In', comments: '' });
   assertEqual(saved.result, 'success', 'clock in is saved');
   assertEqual(saved.recordedAt, '01/12/2026 16:45:07', 'date and time come from the script');
   assertEqual(formatCalls[0].tz, 'Europe/London', 'date uses the spreadsheet timezone');
@@ -309,7 +309,7 @@ function clock(fields) {
   assertEqual(hrSheet.writes[0].row, 3, 'the next blank row is used');
   assertEqual(hrSheet.writes[0].col, 1, 'writing starts at column A');
   assertEqual(hrSheet.writes[0].numCols, 5, 'only columns A to E are written');
-  assertEqual(hrSheet.writes[0].values[0].join('|'), 'Jody R|01/12/2026 16:45:07|Clock into work||Pin', 'blank comment and Pin method are stored');
+  assertEqual(hrSheet.writes[0].values[0].join('|'), 'Jody R|01/12/2026 16:45:07|Clock In||Pin', 'blank comment and Pin method are stored');
   assertEqual(hrSheet.cell(2, 1).value, 'Existing Person', 'existing records are not overwritten');
   assertEqual(hrSheet.cell(2, 4).value, 'keep me', 'existing comments stay in place');
   assertEqual(hrSheet.cell(2, 6).formula, '=A2', 'column F on the existing row is untouched');
@@ -328,8 +328,8 @@ function clock(fields) {
   assertEqual(hrSheet.writes[2].values[0][2], 'End break', 'end break label is stored');
   assertEqual(hrSheet.writes[2].values[0][3], '', 'a blank comment stays blank');
 
-  clock({ username: 'Jody R', clockAction: 'Clock out from work', comments: 'Done' });
-  assertEqual(hrSheet.writes[3].values[0][2], 'Clock out from work', 'clock out label is stored');
+  clock({ username: 'Jody R', clockAction: 'Clock Out', comments: 'Done' });
+  assertEqual(hrSheet.writes[3].values[0][2], 'Clock Out', 'clock out label is stored');
   assertEqual(hrSheet.cell(2, 1).value, 'Existing Person', 'earlier rows survive four further writes');
 
   const before = hrSheet.writes.length;
@@ -348,7 +348,7 @@ function clock(fields) {
   hrSheet.cell(3, 1).value = 'Full';
   hrSheet.cell(4, 1).value = 'Full';
   hrSheet.cell(4, 6).formula = '=A4';
-  const appended = clock({ username: 'Jody R', clockAction: 'Clock into work', comments: '' });
+  const appended = clock({ username: 'Jody R', clockAction: 'Clock In', comments: '' });
   assertEqual(appended.result, 'success', 'a full sheet appends a new row');
   assertEqual(hrSheet.appends.length, 1, 'appendRow is used only when A–E are full');
   assertEqual(hrSheet.appends[0][4], 'Pin', 'appended method is Pin');
@@ -369,7 +369,7 @@ function clock(fields) {
   assertEqual(lockHeld, false, 'the lock is released after the save');
 
   hrSheet = createSheet({ sheetId: 111 });
-  const missed = clock({ username: 'Jody R', clockAction: 'Clock into work', comments: '' });
+  const missed = clock({ username: 'Jody R', clockAction: 'Clock In', comments: '' });
   assertEqual(missed.result, 'error', 'the wrong worksheet is refused');
   assertEqual(hrSheet.writes.length, 0, 'a gid mismatch writes nothing');
 })();
@@ -545,7 +545,7 @@ async function handlerFlow() {
   const denied = await submit.handler(handlerEvent('POST', JSON.stringify({
     username: 'Jody R',
     pin: '11223344',
-    action: 'Clock into work',
+    action: 'Clock In',
     comment: ''
   }), session.cookieHeader(session.signSession('Alex'), false)));
   assertEqual(denied.statusCode, 401, 'an ordinary session cannot save a clocking record');
@@ -553,7 +553,7 @@ async function handlerFlow() {
   const wrong = await submit.handler(handlerEvent('POST', JSON.stringify({
     username: 'Jody R',
     pin: '00000000',
-    action: 'Clock into work',
+    action: 'Clock In',
     comment: 'should not save'
   }), stationCookie));
   assertEqual(JSON.parse(wrong.body).result, 'failure', 'the handler rejects an incorrect employee PIN');
@@ -562,7 +562,7 @@ async function handlerFlow() {
   assertEqual(wrongUser.username, 'Time Keeper', 'a rejected PIN leaves the administrator signed in');
   assertEqual(wrongUser.role, 'timekeeping', 'a rejected PIN does not change the session role');
 
-  const actions = ['Clock into work', 'Start break', 'End break', 'Clock out from work'];
+  const actions = ['Clock In', 'Start break', 'End break', 'Clock Out'];
   for (let i = 0; i < actions.length; i++) {
     const comment = i === 0 ? '' : 'Note ' + actions[i];
     const response = await submit.handler(handlerEvent('POST', JSON.stringify({
@@ -588,7 +588,7 @@ async function handlerFlow() {
   assertEqual(clockCalls.length, 4, 'each accepted action is written once');
   assertEqual(new URLSearchParams(clockCalls[0].body).get('comments'), '', 'NO stores a blank comment');
   assertEqual(new URLSearchParams(clockCalls[1].body).get('comments'), 'Note Start break', 'YES stores the comment');
-  assertEqual(new URLSearchParams(clockCalls[0].body).get('clockAction'), 'Clock into work', 'the clock action is passed through');
+  assertEqual(new URLSearchParams(clockCalls[0].body).get('clockAction'), 'Clock In', 'the clock action is passed through');
   clockCalls.forEach(function (call) {
     assert(call.body.indexOf('11223344') === -1, 'saved requests do not contain the PIN');
     assert(new URLSearchParams(call.body).get('method') == null, 'method is not taken from the browser');

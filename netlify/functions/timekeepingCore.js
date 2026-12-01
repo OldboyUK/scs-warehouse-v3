@@ -10,10 +10,10 @@ const {
 const SHARED_TOKEN = 'J4PAN88';
 
 const CLOCK_ACTIONS = [
-  'Clock into work',
+  'Clock In',
   'Start break',
   'End break',
-  'Clock out from work'
+  'Clock Out'
 ];
 
 function requireAdmin(event) {

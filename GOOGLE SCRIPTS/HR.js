@@ -8,10 +8,10 @@ const SHEET_HOURLY = 'Hourly';
 const SHEET_TIME_RECORDS = 'Time Records';
 const GID_TIME_RECORDS = 369448332;
 const TIME_RECORD_ACTIONS = {
-  'Clock into work': true,
+  'Clock In': true,
   'Start break': true,
   'End break': true,
-  'Clock out from work': true
+  'Clock Out': true
 };
 
 /**
