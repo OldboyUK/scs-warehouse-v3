@@ -18,8 +18,32 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding: 0 0 22px;
+  /* Clears the icon row so it sits above the login card */
+  padding: 42px 0 22px;
   min-height: auto;
+}
+
+/* Theme, speech, and timekeeping icons — 25% smaller, parked above the card */
+.theme-toggle-corner {
+  top: max(6px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  gap: 6px;
+}
+
+.theme-toggle-corner button.theme-toggle,
+.theme-toggle-corner button.speech-toggle,
+.theme-toggle-corner button.clock-toggle {
+  width: 33px;
+  height: 33px;
+  min-height: 33px;
+  border-radius: 8px;
+}
+
+.theme-toggle-corner button.theme-toggle svg,
+.theme-toggle-corner button.speech-toggle svg,
+.theme-toggle-corner button.clock-toggle svg {
+  width: 15px;
+  height: 15px;
 }
 
 .auth-card {
