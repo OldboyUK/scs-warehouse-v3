@@ -1,0 +1,213 @@
+.tk-body {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at top, rgba(245, 158, 11, 0.08), transparent 55%),
+    var(--bg);
+}
+
+.tk-wrap {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding:
+    max(24px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right))
+    max(48px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+}
+
+.tk-body .btn,
+.tk-body .module-card {
+  touch-action: manipulation;
+}
+
+.tk-back {
+  margin: -8px 0 16px;
+}
+
+.tk-body .auth-form .field {
+  margin-bottom: 18px;
+}
+
+.tk-body .auth-form label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.tk-body .auth-form select,
+.tk-body .auth-form input,
+.tk-body .auth-form textarea {
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+
+.tk-body .auth-form input#employeePin {
+  font-size: 1.4rem;
+  letter-spacing: 0.32em;
+  text-align: center;
+  font-weight: 600;
+}
+
+.tk-body textarea {
+  min-height: 140px;
+  resize: vertical;
+  line-height: 1.45;
+  font-family: inherit;
+}
+
+.tk-action {
+  min-height: 76px;
+  font-size: 1.12rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.tk-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tk-employee {
+  margin: 0 0 18px;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.tk-question {
+  margin: 8px 0 22px;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.tk-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.tk-nfc {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tk-nfc:hover,
+.tk-nfc:active {
+  transform: none;
+  border-color: var(--border);
+  background: var(--card);
+}
+
+.tk-soon {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tk-body button:disabled,
+.tk-body .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.tk-confirm {
+  margin-bottom: 22px;
+  padding: 22px 18px;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.tk-confirm-label {
+  margin: 0 0 8px;
+  color: var(--success);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tk-confirm-name,
+.tk-confirm-action,
+.tk-confirm-when {
+  margin: 0;
+  color: var(--text);
+}
+
+.tk-confirm-name {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.tk-confirm-action {
+  margin-top: 8px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.tk-confirm-when {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+@media (max-width: 520px) {
+  .tk-choice {
+    grid-template-columns: 1fr;
+  }
+
+  .tk-soon {
+    position: static;
+    transform: none;
+    display: block;
+    margin-top: 4px;
+  }
+
+  .tk-nfc .module-name {
+    padding: 0 12px;
+  }
+}
+
+@media (max-height: 720px) {
+  .tk-wrap {
+    padding-top: 16px;
+    padding-bottom: 24px;
+  }
+
+  .tk-action {
+    min-height: 64px;
+  }
+
+  .tk-body .menu-header {
+    margin-bottom: 18px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .tk-action {
+    min-height: 52px;
+    font-size: 1rem;
+  }
+
+  .tk-question,
+  .tk-employee {
+    font-size: 1.2rem;
+    margin-bottom: 12px;
+  }
+}

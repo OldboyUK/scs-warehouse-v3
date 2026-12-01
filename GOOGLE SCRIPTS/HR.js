@@ -5,6 +5,14 @@ const API_TOKEN = 'J4PAN88';
 const SSID_HR = '1cA-BHIu3cOora4XfDZuRlwXyRc-x7troiI7arnmM04Q';
 const SHEET_OVERTIME = 'Overtime & Deductions';
 const SHEET_HOURLY = 'Hourly';
+const SHEET_TIME_RECORDS = 'Time Records';
+const GID_TIME_RECORDS = 369448332;
+const TIME_RECORD_ACTIONS = {
+  'Clock into work': true,
+  'Start break': true,
+  'End break': true,
+  'Clock out from work': true
+};
 
 /**
  * Web app entry point for HR submissions (called via Netlify Functions).
@@ -21,6 +29,7 @@ function doPost(e) {
     var action = String(p.action || '').trim().toLowerCase();
     if (action === 'overtime_submit') return handleOvertimeSubmit(p);
     if (action === 'hourly_submit') return handleHourlySubmit(p);
+    if (action === 'timekeeping_clock') return handleTimekeepingClock(p);
 
     return json({ result: 'error', message: 'Unknown action: ' + action });
   } catch (err) {
@@ -152,6 +161,91 @@ function handleHourlySubmit(p) {
   ]]);
 
   return json({ result: 'success' });
+}
+
+/**
+ * Appends one Time Records row. Columns A–E only. Column F is never written,
+ * cleared, or overwritten. Existing rows are left in place.
+ * A Employee username, B Date and time, C Clock action, D Comments, E Method.
+ */
+function handleTimekeepingClock(p) {
+  var username = String(p.username || '').trim();
+  var clockAction = String(p.clockAction || '').trim();
+  var comments = String(p.comments == null ? '' : p.comments).replace(/\u0000/g, '').trim();
+
+  if (!username || username.length > 80) {
+    return json({ result: 'error', message: 'The employee could not be recorded.' });
+  }
+  if (!TIME_RECORD_ACTIONS[clockAction]) {
+    return json({ result: 'error', message: 'Choose a clocking action.' });
+  }
+  if (comments.length > 1000) {
+    return json({ result: 'error', message: 'Comments must be 1000 characters or fewer.' });
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return json({
+      result: 'error',
+      message: 'Another clocking record is being saved. Please try again.'
+    });
+  }
+
+  try {
+    var ss = SpreadsheetApp.openById(SSID_HR);
+    var sheet = ss.getSheetByName(SHEET_TIME_RECORDS);
+    if (!sheet || Number(sheet.getSheetId()) !== GID_TIME_RECORDS) {
+      return json({ result: 'error', message: 'Time Records sheet was not found. Nothing was written.' });
+    }
+
+    var tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+    var recordedAt = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss');
+    var rowValues = [username, recordedAt, clockAction, comments, 'Pin'];
+    var nextRow = findNextTimeRecordRow_(sheet);
+
+    if (nextRow) {
+      sheet.getRange(nextRow, 1, 1, 5).setValues([rowValues]);
+    } else {
+      sheet.appendRow(rowValues);
+    }
+
+    SpreadsheetApp.flush();
+    return json({
+      result: 'success',
+      username: username,
+      action: clockAction,
+      recordedAt: recordedAt
+    });
+  } catch (err) {
+    return json({ result: 'error', message: 'The clocking record could not be saved. Please try again.' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * First row at or below row 2 whose columns A–E are all blank.
+ * Column F is not read and is not treated as a reason to skip or overwrite.
+ * @private
+ */
+function findNextTimeRecordRow_(sheet) {
+  var startRow = 2;
+  var maxRows = sheet.getMaxRows();
+  var numRows = maxRows - startRow + 1;
+  if (numRows <= 0) return null;
+
+  var values = sheet.getRange(startRow, 1, numRows, 5).getDisplayValues();
+  for (var i = 0; i < values.length; i++) {
+    var blank = true;
+    for (var c = 0; c < 5; c++) {
+      if (String(values[i][c] || '').trim() !== '') {
+        blank = false;
+        break;
+      }
+    }
+    if (blank) return startRow + i;
+  }
+  return null;
 }
 
 function findFirstBlankRowInColumnA(sheet, startRow) {

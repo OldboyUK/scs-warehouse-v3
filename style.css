@@ -264,13 +264,15 @@ a { color: inherit; }
 
 .icon-btn:focus-visible,
 button.theme-toggle:focus-visible,
-button.speech-toggle:focus-visible {
+button.speech-toggle:focus-visible,
+button.clock-toggle:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 button.theme-toggle,
-button.speech-toggle {
+button.speech-toggle,
+button.clock-toggle {
   width: 44px;
   height: 44px;
   min-height: 44px;
@@ -284,7 +286,8 @@ button.speech-toggle {
 }
 
 button.theme-toggle svg,
-button.speech-toggle svg {
+button.speech-toggle svg,
+button.clock-toggle svg {
   width: 20px;
   height: 20px;
 }
@@ -295,7 +298,9 @@ button.speech-toggle.is-on {
   color: var(--link);
 }
 
-button.speech-toggle.is-on:hover {
+button.speech-toggle.is-on:hover,
+button.clock-toggle.is-on,
+button.clock-toggle.is-on:hover {
   background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--link);
@@ -1318,6 +1323,28 @@ details pre {
   margin: 0;
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+.auth-mode {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.auth-card-timekeeping {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+}
+
+.auth-form input#adminUsername[readonly] {
+  font-weight: 700;
+  cursor: default;
 }
 
 .auth-form .field {

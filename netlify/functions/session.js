@@ -2,6 +2,9 @@ const crypto = require('crypto');
 
 const COOKIE = 'scs_session';
 const SESSION_MS = 8 * 60 * 60 * 1000;
+// Dedicated Time Keeping stations stay signed in until logout. Browsers cap
+// cookie lifetime at about 400 days, so activity on that station refreshes it.
+const TIMEKEEPING_SESSION_MS = 400 * 24 * 60 * 60 * 1000;
 
 function secret() {
   return process.env.SCS_SESSION_SECRET || 'J4PAN88';
@@ -17,12 +20,14 @@ function fromB64url(value) {
   return Buffer.from(text + pad, 'base64');
 }
 
-function signSession(username, expiresAt) {
+function signSession(username, expiresAt, role) {
   const key = secret();
   const name = String(username || '').trim();
   if (!key || !name) return '';
   const exp = expiresAt || (Date.now() + SESSION_MS);
-  const body = toB64url(JSON.stringify({ u: name, exp: exp }));
+  const payload = { u: name, exp: exp };
+  if (role) payload.r = String(role);
+  const body = toB64url(JSON.stringify(payload));
   const sig = toB64url(crypto.createHmac('sha256', key).update(body).digest());
   return body + '.' + sig;
 }
@@ -44,7 +49,11 @@ function verifySession(token) {
   }
   if (!payload || typeof payload.u !== 'string' || !payload.u.trim()) return null;
   if (typeof payload.exp !== 'number' || !isFinite(payload.exp) || Date.now() > payload.exp) return null;
-  return { username: payload.u.trim(), expiresAt: payload.exp };
+  return {
+    username: payload.u.trim(),
+    expiresAt: payload.exp,
+    role: payload.r ? String(payload.r) : ''
+  };
 }
 
 function headerCookie(event) {
@@ -90,13 +99,14 @@ function requestIsSecure(event) {
   return proto.split(',')[0].trim() === 'https';
 }
 
-function cookieHeader(token, secure) {
+function cookieHeader(token, secure, maxAgeMs) {
+  const ageMs = (typeof maxAgeMs === 'number' && maxAgeMs > 0) ? maxAgeMs : SESSION_MS;
   const parts = [
     COOKIE + '=' + encodeURIComponent(token),
     'HttpOnly',
     'Path=/',
     'SameSite=Lax',
-    'Max-Age=' + Math.floor(SESSION_MS / 1000)
+    'Max-Age=' + Math.floor(ageMs / 1000)
   ];
   if (secure) parts.push('Secure');
   return parts.join('; ');
@@ -118,6 +128,12 @@ function requireUser(event) {
   return verifySession(readCookie(event, COOKIE));
 }
 
+function requireTimekeepingAdmin(event) {
+  const user = requireUser(event);
+  if (!user || user.role !== 'timekeeping') return null;
+  return user;
+}
+
 function json(statusCode, body, extra) {
   return {
     statusCode: statusCode,
@@ -136,6 +152,7 @@ function unauthorised() {
 module.exports = {
   COOKIE: COOKIE,
   SESSION_MS: SESSION_MS,
+  TIMEKEEPING_SESSION_MS: TIMEKEEPING_SESSION_MS,
   signSession: signSession,
   verifySession: verifySession,
   readCookie: readCookie,
@@ -144,6 +161,7 @@ module.exports = {
   clearCookieHeader: clearCookieHeader,
   cookieResponse: cookieResponse,
   requireUser: requireUser,
+  requireTimekeepingAdmin: requireTimekeepingAdmin,
   json: json,
   unauthorised: unauthorised
 };

@@ -62,6 +62,16 @@ SCS Admin Tasks (AdminTasks.js)
 - Complete Actions uses the same deployment to read Actions column E and update columns J, K and L on the existing row
 - The published staff CSV is read on the server. Only the name in column C is used. PIN hashes are not written to the task sheets and are not returned to the browser.
 
+Time Keeping
+- Administrator sign-in reads the published sheet gid 1818386818 (A2 staff ID, B2 bcrypt PIN hash).
+- Employee sign-in reads the published sheet gid 559712901 (column C staff ID, column D bcrypt PIN hash, column E ACTIVE).
+- Both checks run in Auth.js with the existing bcrypt compare. Hashes are not returned to the browser.
+- Clocking rows are appended to spreadsheet 1cA-BHIu3cOora4XfDZuRlwXyRc-x7troiI7arnmM04Q, worksheet "Time Records" (gid 369448332), through the existing HR web app.
+- Columns written: A username, B script/spreadsheet date and time, C clock action, D comment, E "Pin". Column F is never written.
+- Redeploy Auth.js after copying the latest file. The script now fetches published CSVs, so accept the external-request permission when Google asks.
+- Redeploy HR.js after copying the latest file. No new Netlify environment variable is required.
+- The Time Keeping administrator session does not expire while the station is in use and is not replaced when an employee enters a PIN.
+
 Do not commit /exec URLs to this repository — Netlify secrets scanning will block the build.
 
 Warehouse deployment ID (for reference in Apps Script):

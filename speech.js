@@ -175,7 +175,7 @@
 
   function navControl(node) {
     if (!node || !node.closest) return null;
-    if (node.closest('#speechToggle, #themeToggle, [data-speech="off"]')) return null;
+    if (node.closest('#speechToggle, #themeToggle, #clockToggle, [data-speech="off"]')) return null;
     var link = node.closest('a[href]');
     if (link && isPageLink(link)) return link;
     var button = node.closest('button, [role="button"]');
@@ -340,7 +340,7 @@
     if (!target) return;
     if (target.nodeType !== 1) target = target.parentElement;
     if (!target || !target.closest) return;
-    if (target.closest('#speechToggle, [data-speech="off"], input, textarea, select, option, [contenteditable="true"]')) return;
+    if (target.closest('#speechToggle, #clockToggle, [data-speech="off"], input, textarea, select, option, [contenteditable="true"]')) return;
     if (navControl(target)) return;
     var el = chooseElement(target);
     if (!el || el.closest('#speechToggle')) return;

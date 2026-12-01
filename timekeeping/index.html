@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/assets/app-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#1a2233" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>SCS App — Time Keeping</title>
+  <script src="/theme.js"></script>
+  <script src="/speech.js"></script>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/timekeeping/timekeeping.css" />
+  <script src="/auth-session.js"></script>
+  <script>
+    if (!SCSAuth.isTimekeepingAdmin()) {
+      window.location.replace(SCSAuth.isAuthenticated() ? '/menu.html' : '/');
+    }
+  </script>
+</head>
+<body class="tk-body">
+  <main class="tk-wrap fade-in">
+    <header class="menu-header">
+      <div class="menu-brand">
+        <img
+          class="auth-logo auth-logo-sm"
+          src="/assets/scs-logo.png"
+          alt="SCS logo"
+          width="48"
+          height="48"
+        />
+        <div>
+          <h1 class="menu-title">Time Keeping</h1>
+          <p class="menu-welcome">Signed in as <span id="adminName">Administrator</span></p>
+        </div>
+      </div>
+      <button type="button" class="btn btn-ghost" id="logoutBtn">Log out</button>
+    </header>
+
+    <button type="button" class="btn btn-ghost tk-back hidden" id="backBtn">Back</button>
+    <p id="tkError" class="auth-error" role="alert" hidden></p>
+
+    <section data-view="admin" aria-label="Administrator menu">
+      <div class="module-grid">
+        <button type="button" class="module-card" id="openTimekeeping">
+          <span class="module-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </span>
+          <span class="module-name">TIME KEEPING</span>
+        </button>
+      </div>
+    </section>
+
+    <section data-view="menu" class="hidden" aria-label="Time Keeping menu">
+      <div class="module-grid">
+        <button type="button" class="module-card" id="signInPin">
+          <span class="module-name">Sign in with PIN</span>
+        </button>
+        <button type="button" class="module-card tk-nfc" id="signInNfc" disabled aria-disabled="true">
+          <span class="module-name">Sign in with NFC</span>
+          <span class="tk-soon">Coming soon</span>
+        </button>
+      </div>
+    </section>
+
+    <section data-view="employee" class="hidden" aria-label="Employee sign in">
+      <form id="employeeForm" class="auth-form" novalidate>
+        <div class="field">
+          <label for="employeeName">Employee</label>
+          <select id="employeeName" name="employeeName" required disabled>
+            <option value="">Loading employees…</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="employeePin">8-digit PIN</label>
+          <input
+            id="employeePin"
+            name="employeePin"
+            type="password"
+            inputmode="numeric"
+            pattern="[0-9]{8}"
+            maxlength="8"
+            autocomplete="one-time-code"
+            placeholder="••••••••"
+            required
+          />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block tk-action" id="employeeLoginBtn" disabled>
+          Continue
+        </button>
+      </form>
+    </section>
+
+    <section data-view="actions" class="hidden" aria-label="Clocking actions">
+      <p class="tk-employee" id="employeeHeading"></p>
+      <div class="tk-actions">
+        <button type="button" class="btn btn-success btn-block tk-action" data-action="Clock into work">Clock into work</button>
+        <button type="button" class="btn btn-secondary btn-block tk-action" data-action="Start break">Start break</button>
+        <button type="button" class="btn btn-primary btn-block tk-action" data-action="End break">End break</button>
+        <button type="button" class="btn btn-danger btn-block tk-action" data-action="Clock out from work">Clock out from work</button>
+      </div>
+    </section>
+
+    <section data-view="comment" class="hidden" aria-label="Comment">
+      <h2 class="tk-question">Would you like to leave a comment?</h2>
+      <div class="tk-choice">
+        <button type="button" class="btn btn-primary tk-action" id="commentYes">Yes</button>
+        <button type="button" class="btn btn-secondary tk-action" id="commentNo">No</button>
+      </div>
+    </section>
+
+    <section data-view="note" class="hidden" aria-label="Write a comment">
+      <form id="commentForm" class="auth-form" novalidate>
+        <div class="field">
+          <label for="employeeComment">Comment</label>
+          <textarea id="employeeComment" name="employeeComment" maxlength="1000" rows="4" placeholder="Optional comment"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block tk-action" id="commentSubmit">Submit</button>
+      </form>
+    </section>
+
+    <section data-view="confirm" class="hidden" aria-label="Confirmation">
+      <div class="tk-confirm" role="status" aria-live="polite">
+        <p class="tk-confirm-label">Recorded</p>
+        <p id="confirmName" class="tk-confirm-name"></p>
+        <p id="confirmAction" class="tk-confirm-action"></p>
+        <p id="confirmWhen" class="tk-confirm-when"></p>
+      </div>
+      <button type="button" class="btn btn-primary btn-block tk-action" id="nextEmployee">Next employee</button>
+    </section>
+  </main>
+
+  <script src="/timekeeping/timekeeping.js"></script>
+</body>
+</html>

@@ -24,8 +24,9 @@ exports.handler = async function (event) {
       return { statusCode: 400, body: JSON.stringify({ result: 'failure' }) };
     }
 
+    const timekeepingAdmin = payload.timekeepingAdmin === true;
     const body = new URLSearchParams();
-    body.append('action', 'auth_login');
+    body.append('action', timekeepingAdmin ? 'timekeeping_admin_login' : 'auth_login');
     body.append('username', String(payload.username || '').trim());
     body.append('pin', String(payload.pin || '').trim());
     body.append('token', SHARED_TOKEN);
@@ -53,8 +54,15 @@ exports.handler = async function (event) {
     try { parsed = JSON.parse(text); } catch (err) { parsed = null; }
     let cookie = '';
     if (parsed && parsed.result === 'success') {
-      const token = session.signSession(String(payload.username || '').trim());
-      if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event));
+      if (timekeepingAdmin) {
+        const name = String(parsed.username || payload.username || '').trim();
+        const exp = Date.now() + session.TIMEKEEPING_SESSION_MS;
+        const token = session.signSession(name, exp, 'timekeeping');
+        if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event), session.TIMEKEEPING_SESSION_MS);
+      } else {
+        const token = session.signSession(String(payload.username || '').trim());
+        if (token) cookie = session.cookieHeader(token, session.requestIsSecure(event));
+      }
     }
 
     return session.cookieResponse(response.status || 200, text, cookie);

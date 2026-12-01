@@ -210,6 +210,11 @@
   to = "/maintenance/check-job-status.html"
   status = 301
 
+[[redirects]]
+  from = "/timekeeping"
+  to = "/timekeeping/"
+  status = 301
+
 [functions."schedule-year"]
   external_node_modules = ["@netlify/database"]
 

@@ -15,7 +15,9 @@
   <link rel="stylesheet" href="login-mobile.css" media="(max-width: 640px)" />
   <script src="auth-session.js"></script>
   <script>
-    if (SCSAuth.isAuthenticated()) {
+    if (SCSAuth.isTimekeepingAdmin()) {
+      window.location.replace('/timekeeping/');
+    } else if (SCSAuth.isAuthenticated()) {
       window.location.replace('/menu.html');
     }
   </script>
@@ -32,15 +34,25 @@
           height="72"
         />
         <h1 class="auth-title">SCS App</h1>
-        <p class="auth-subtitle">Sign in to continue</p>
+        <p class="auth-subtitle" id="loginSubtitle">Sign in to continue</p>
       </div>
+
+      <p id="loginMode" class="auth-mode" hidden>Time Keeping administrator sign in</p>
 
       <form id="loginForm" class="auth-form" novalidate>
         <div class="field">
-          <label for="username">User</label>
+          <label id="usernameLabel" for="username">User</label>
           <select id="username" name="username" required disabled>
             <option value="">Loading users…</option>
           </select>
+          <input
+            id="adminUsername"
+            type="text"
+            readonly
+            tabindex="-1"
+            autocomplete="off"
+            hidden
+          />
         </div>
 
         <div class="field">
