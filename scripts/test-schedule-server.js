@@ -251,6 +251,8 @@ assert.strictEqual(appointmentBlock.schedule, 'appointments');
 assert.strictEqual(appointmentBlock.customer, '');
 assert.strictEqual(appointmentBlock.volume, null);
 assert.strictEqual(appointmentBlock.text, 'Boiler service\nBring permit');
+assert.strictEqual(scheduleData.updateBlock(appointmentBlock.id, { startOffset: 120, endOffset: 240 }).freeText, 'Boiler service\nBring permit');
+assert.strictEqual(scheduleData.updateBlock(appointmentBlock.id, { freeText: 'Bring permit' }).text, 'Bring permit');
 assert.strictEqual(scheduleData.addBlock({
   day: 'tuesday', category: 'engineering', startOffset: 0, endOffset: 60,
   weekCommencing: '2026-11-09'
@@ -467,6 +469,8 @@ assert.strictEqual(core.checkedBooking(block({
 assert.strictEqual(core.checkedBooking(block()).booking.endDate, '');
 
 assert.strictEqual(core.SCHEDULE_SHEET_ID, '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s');
+assert.strictEqual(core.backupFailureMessage('', { message: 'Unauthorized' }), 'Unauthorized');
+assert.ok(core.backupFailureMessage('<html><title>Sign in - Google Accounts</title></html>').indexOf('sign-in') !== -1);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-06T12:00:00Z')), false);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-07T03:00:00Z')), true);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-06-28T23:30:00Z')), true);

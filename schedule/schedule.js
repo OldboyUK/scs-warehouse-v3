@@ -2778,9 +2778,22 @@
         return { ok: false, status: response.status, body: {} };
       });
     }).then(function (result) {
-      if (result.ok && result.body.configured && result.body.full) scheduleBackup.textContent = 'Backed up';
-      else if (result.ok && result.body.configured === false) scheduleBackup.textContent = 'Not set up';
-      else scheduleBackup.textContent = 'Backup failed';
+      var saveStatus = document.getElementById('saveStatus');
+      if (result.ok && result.body.configured && result.body.full) {
+        scheduleBackup.textContent = 'Backed up';
+        if (saveStatus) {
+          saveStatus.textContent = 'Saved. Google Sheets backup sent.';
+          saveStatus.classList.remove('is-error');
+        }
+      } else if (result.ok && result.body.configured === false) {
+        scheduleBackup.textContent = 'Not set up';
+      } else {
+        scheduleBackup.textContent = 'Backup failed';
+        if (saveStatus && result.body && result.body.message) {
+          saveStatus.textContent = result.body.message;
+          saveStatus.classList.add('is-error');
+        }
+      }
     }).catch(function () {
       scheduleBackup.textContent = 'Backup failed';
     }).then(function () {

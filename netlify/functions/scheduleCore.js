@@ -575,20 +575,57 @@ function scheduledBackupAllowed(date) {
   return weekday !== 'Sun';
 }
 
-async function postSheet(payload) {
-  const response = await fetch(process.env.SCHEDULE_SCRIPT_URL, {
+function backupFailureMessage(text, parsed) {
+  if (parsed && parsed.message) return String(parsed.message).slice(0, 300);
+  const sample = String(text || '');
+  if (/sign in - google accounts|accounts\.google\.com|servicelogin/i.test(sample)) {
+    return 'Google asked for a sign-in. Deploy the script as Execute as me, and set access to Anyone.';
+  }
+  if (/authorization is required|authorization needed|you need to authorize/i.test(sample)) {
+    return 'The schedule script needs permission to edit the spreadsheet. Run it once in Apps Script and allow access, then deploy a new version.';
+  }
+  return 'Google Sheets backup was rejected';
+}
+
+function scriptResultUrl(text) {
+  const match = String(text || '').match(/https:\/\/script\.googleusercontent\.com\/[^\s"'<>]+/i);
+  return match ? match[0].replace(/&amp;/g, '&') : '';
+}
+
+async function readScriptText(url, body) {
+  const first = await fetch(url, {
     method: 'POST',
+    redirect: 'manual',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(Object.assign({
-      token: process.env.SCHEDULE_SCRIPT_TOKEN,
-      spreadsheetId: SCHEDULE_SHEET_ID
-    }, payload))
+    body: body
   });
-  const text = await response.text();
+  const location = first.headers.get('location') || '';
+  if (first.status >= 300 && first.status < 400 && location) {
+    const next = new URL(location, url).href;
+    if (/accounts\.google\.com|ServiceLogin|signin/i.test(next)) {
+      return '<html><title>Sign in - Google Accounts</title></html>';
+    }
+    const second = await fetch(next, { method: 'GET', redirect: 'follow' });
+    return second.text();
+  }
+  const text = await first.text();
+  const echoed = scriptResultUrl(text);
+  if (echoed) {
+    const third = await fetch(echoed, { method: 'GET', redirect: 'follow' });
+    return third.text();
+  }
+  return text;
+}
+
+async function postSheet(payload) {
+  const text = await readScriptText(process.env.SCHEDULE_SCRIPT_URL, JSON.stringify(Object.assign({
+    token: process.env.SCHEDULE_SCRIPT_TOKEN,
+    spreadsheetId: SCHEDULE_SHEET_ID
+  }, payload)));
   let parsed = null;
   try { parsed = JSON.parse(text); } catch (err) { parsed = null; }
-  if (!response.ok || !parsed || parsed.result !== 'ok') {
-    throw new Error((parsed && parsed.message) || 'Google Sheets backup was rejected');
+  if (!parsed || parsed.result !== 'ok') {
+    throw new Error(backupFailureMessage(text, parsed));
   }
   return parsed;
 }
@@ -688,7 +725,7 @@ async function runBackup(options) {
   const db = await database();
   if (forceFull) {
     const full = await runFullBackup(db, true);
-    return { configured: true, processed: 0, full: full };
+    return { configured: true, processed: 0, full: !!full.ok, message: full.message || '' };
   }
   const jobs = await db.pool.query(
     `SELECT id, scope, to_char(week_commencing, 'YYYY-MM-DD') AS week_commencing, attempts
@@ -711,7 +748,7 @@ async function runBackup(options) {
     }
   }
   const full = await runFullBackup(db);
-  return { configured: true, processed: processed, full: full };
+  return { configured: true, processed: processed, full: !!(full && full.ok), message: (full && full.message) || '' };
 }
 
 async function runFullBackup(db, force) {
@@ -721,7 +758,7 @@ async function runFullBackup(db, force) {
     );
     const last = state.rows[0] && state.rows[0].backed_up_at;
     const age = last ? Date.now() - new Date(last).getTime() : Infinity;
-    if (age < 20 * 60 * 60 * 1000) return false;
+    if (age < 20 * 60 * 60 * 1000) return { ok: false };
   }
   try {
     const payload = await readAll(db);
@@ -731,7 +768,7 @@ async function runFullBackup(db, force) {
       `UPDATE schedule_backup_jobs SET status = 'done', last_error = '', updated_at = now()
        WHERE status IN ('pending', 'failed')`
     );
-    return true;
+    return { ok: true };
   } catch (err) {
     const message = String(err.message || err).slice(0, 500);
     const existing = await db.pool.query(
@@ -753,7 +790,7 @@ async function runFullBackup(db, force) {
         [message]
       );
     }
-    return false;
+    return { ok: false, message: message };
   }
 }
 
@@ -771,6 +808,7 @@ module.exports = {
   backupSummary: backupSummary,
   SCHEDULE_SHEET_ID: SCHEDULE_SHEET_ID,
   scheduledBackupAllowed: scheduledBackupAllowed,
+  backupFailureMessage: backupFailureMessage,
   runBackup: runBackup,
   requireScheduleUser: requireScheduleUser
 };

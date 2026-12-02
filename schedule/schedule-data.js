@@ -779,7 +779,7 @@
       block.product = '';
       block.liquidCode = '';
       block.packingFormat = '';
-      if (block.blockType !== 'custom' && block.blockType !== 'cip') block.freeText = '';
+      if (block.blockType !== 'custom' && block.blockType !== 'cip' && block.schedule !== 'appointments') block.freeText = '';
       block.volume = null;
       block.legacyText = '';
     }
@@ -851,7 +851,21 @@
     return flush(scope === 'week' ? 'week' : 'block');
   }
 
+  function healAppointmentText() {
+    if (!acked || !acked.blocks) return;
+    var previous = {};
+    acked.blocks.forEach(function (block) {
+      if (block && block.id) previous[block.id] = block.freeText || '';
+    });
+    state.blocks.forEach(function (block) {
+      if (!block || block.schedule !== 'appointments') return;
+      if (String(block.freeText || '').trim()) return;
+      if (previous[block.id]) block.freeText = previous[block.id];
+    });
+  }
+
   function snapshot() {
+    healAppointmentText();
     var blocks = state.blocks.map(function (block) {
       return {
         id: block.id,
