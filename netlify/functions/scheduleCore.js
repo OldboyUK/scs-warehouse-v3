@@ -590,7 +590,7 @@ function backupFailureMessage(text, parsed) {
   const sample = String(text || '');
   if (!sample.trim()) return 'The schedule script returned an empty response.';
   if (/sign in - google accounts|accounts\.google\.com|choose an account|servicelogin/i.test(sample)) {
-    return 'Google asked for a sign-in. Deploy the script as Execute as me, and set access to Anyone.';
+    return 'Google asked for a sign-in. Edit the schedule deployment: Execute as me, and set Who has access to Anyone. Choose Anyone, not Anyone with a Google account. Then choose New version and Deploy.';
   }
   if (/authorization is required|authorization needed|you need to authorize/i.test(sample)) {
     return 'The schedule script needs permission to edit the spreadsheet. Run it once in Apps Script and allow access, then deploy a new version.';
@@ -599,10 +599,24 @@ function backupFailureMessage(text, parsed) {
     return 'The web app has no schedule backup. Deploy GOOGLE SCRIPTS/Schedule.js from its own Apps Script project and use that /exec address.';
   }
   if (/unable to open the file|does not exist|page not found/i.test(sample)) {
-    return 'The schedule web app address could not be opened. Use the /exec address from Deploy, Manage deployments.';
+    return 'Google asked for a sign-in. Edit the schedule deployment: Execute as me, and set Who has access to Anyone. Choose Anyone, not Anyone with a Google account. Then choose New version and Deploy.';
   }
   const visible = visibleScriptText(sample);
   return visible ? ('Google Sheets backup was rejected. ' + visible) : 'Google Sheets backup was rejected';
+}
+
+function publicScriptUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const bits = parsed.pathname.split('/').filter(Boolean);
+    const leaf = bits[bits.length - 1];
+    const id = bits[bits.length - 2];
+    const marker = bits[bits.length - 3];
+    if ((leaf === 'exec' || leaf === 'dev') && marker === 's' && id) {
+      return 'https://script.google.com/macros/s/' + id + '/' + leaf;
+    }
+  } catch (err) { /* keep the address that was configured */ }
+  return url;
 }
 
 function scriptHost(url) {
@@ -661,7 +675,7 @@ async function readScriptText(url, body) {
   const text = await first.text();
   if (first.status >= 300 && first.status < 400 && location) {
     const next = new URL(location, url).href;
-    if (/accounts\.google\.com|ServiceLogin|signin/i.test(next)) {
+    if (/accounts\.google\.com|www\.google\.com|ServiceLogin|signin/i.test(next)) {
       return '<html><title>Sign in - Google Accounts</title></html>';
     }
     if (isScriptResultUrl(next)) {
@@ -686,7 +700,7 @@ async function readScriptText(url, body) {
 }
 
 async function postSheet(payload) {
-  const text = await readScriptText(process.env.SCHEDULE_SCRIPT_URL, JSON.stringify(Object.assign({
+  const text = await readScriptText(publicScriptUrl(process.env.SCHEDULE_SCRIPT_URL), JSON.stringify(Object.assign({
     token: process.env.SCHEDULE_SCRIPT_TOKEN,
     spreadsheetId: SCHEDULE_SHEET_ID
   }, payload)));
@@ -876,6 +890,7 @@ module.exports = {
   SCHEDULE_SHEET_ID: SCHEDULE_SHEET_ID,
   scheduledBackupAllowed: scheduledBackupAllowed,
   backupFailureMessage: backupFailureMessage,
+  publicScriptUrl: publicScriptUrl,
   parseScriptJson: parseScriptJson,
   runBackup: runBackup,
   requireScheduleUser: requireScheduleUser

@@ -472,7 +472,10 @@ assert.strictEqual(core.SCHEDULE_SHEET_ID, '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9
 assert.strictEqual(core.backupFailureMessage('', { message: 'Unauthorized' }), 'Unauthorized');
 assert.ok(core.backupFailureMessage('<html><title>Sign in - Google Accounts</title></html>').indexOf('sign-in') !== -1);
 assert.ok(core.backupFailureMessage('<html>Script function not found: doPost</html>').indexOf('no schedule backup') !== -1);
-assert.ok(core.backupFailureMessage('<html><title>Error</title>Sorry, the file you have requested does not exist.</html>').indexOf('/exec address') !== -1);
+assert.ok(core.backupFailureMessage('<html><title>Error</title>Sorry, the file you have requested does not exist.</html>').indexOf('Who has access to Anyone') !== -1);
+assert.strictEqual(core.publicScriptUrl('https://script.google.com/a/macros/example.co.uk/s/Abcd/exec'), 'https://script.google.com/macros/s/Abcd/exec');
+assert.strictEqual(core.publicScriptUrl('https://script.google.com/macros/u/0/s/Abcd/exec'), 'https://script.google.com/macros/s/Abcd/exec');
+assert.strictEqual(core.publicScriptUrl('https://script.google.com/macros/s/Abcd/exec'), 'https://script.google.com/macros/s/Abcd/exec');
 assert.strictEqual(core.parseScriptJson('{"ignored":true}{"result":"error","message":"Unauthorized"}').message, 'Unauthorized');
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-06T12:00:00Z')), false);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-07T03:00:00Z')), true);
