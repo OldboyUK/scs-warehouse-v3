@@ -64,11 +64,24 @@ async function backupStatus(event) {
 
 async function backup() {
   try {
-    await core.runBackup();
+    if (!core.scheduledBackupAllowed(new Date())) return { statusCode: 200, body: '' };
+    await core.runBackup({ forceFull: true });
   } catch (err) {
     console.error('Schedule backup run failed', String(err && err.message || err).replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted]').slice(0, 300));
   }
   return { statusCode: 200, body: '' };
 }
 
-module.exports = { year: year, mutate: mutate, backupStatus: backupStatus, backup: backup };
+async function backupNow(event) {
+  if (event.httpMethod !== 'POST') return session.json(405, { error: 'method' });
+  const gate = core.requireScheduleUser(event);
+  if (gate.response) return gate.response;
+  try {
+    return session.json(200, await core.runBackup({ forceFull: true }));
+  } catch (err) {
+    console.error('Schedule backup run failed', String(err && err.message || err).replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted]').slice(0, 300));
+    return session.json(500, { error: 'The backup could not be sent.' });
+  }
+}
+
+module.exports = { year: year, mutate: mutate, backupStatus: backupStatus, backup: backup, backupNow: backupNow };

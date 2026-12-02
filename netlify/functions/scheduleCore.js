@@ -561,15 +561,28 @@ async function applyWeek(op, username) {
   return { ok: true, type: 'week', action: 'upsert', weekCommencing: monday, version: Number(updated.rows[0].version), record: mapWeek(updated.rows[0]) };
 }
 
+var SCHEDULE_SHEET_ID = '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s';
+
 function backupConfigured() {
   return !!(process.env.SCHEDULE_SCRIPT_URL && process.env.SCHEDULE_SCRIPT_TOKEN);
+}
+
+function scheduledBackupAllowed(date) {
+  var weekday = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    weekday: 'short'
+  }).format(date || new Date());
+  return weekday !== 'Sun';
 }
 
 async function postSheet(payload) {
   const response = await fetch(process.env.SCHEDULE_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(Object.assign({ token: process.env.SCHEDULE_SCRIPT_TOKEN }, payload))
+    body: JSON.stringify(Object.assign({
+      token: process.env.SCHEDULE_SCRIPT_TOKEN,
+      spreadsheetId: SCHEDULE_SHEET_ID
+    }, payload))
   });
   const text = await response.text();
   let parsed = null;
@@ -669,9 +682,14 @@ async function rememberBackup(db, key, revision) {
   );
 }
 
-async function runBackup() {
+async function runBackup(options) {
+  const forceFull = !!(options && options.forceFull);
   if (!backupConfigured()) return { configured: false, processed: 0, full: false };
   const db = await database();
+  if (forceFull) {
+    const full = await runFullBackup(db, true);
+    return { configured: true, processed: 0, full: full };
+  }
   const jobs = await db.pool.query(
     `SELECT id, scope, to_char(week_commencing, 'YYYY-MM-DD') AS week_commencing, attempts
      FROM schedule_backup_jobs
@@ -696,20 +714,22 @@ async function runBackup() {
   return { configured: true, processed: processed, full: full };
 }
 
-async function runFullBackup(db) {
-  const state = await db.pool.query(
-    `SELECT backed_up_at FROM schedule_backup_state WHERE scope_key = 'full'`
-  );
-  const last = state.rows[0] && state.rows[0].backed_up_at;
-  const age = last ? Date.now() - new Date(last).getTime() : Infinity;
-  if (age < 20 * 60 * 60 * 1000) return false;
+async function runFullBackup(db, force) {
+  if (!force) {
+    const state = await db.pool.query(
+      `SELECT backed_up_at FROM schedule_backup_state WHERE scope_key = 'full'`
+    );
+    const last = state.rows[0] && state.rows[0].backed_up_at;
+    const age = last ? Date.now() - new Date(last).getTime() : Infinity;
+    if (age < 20 * 60 * 60 * 1000) return false;
+  }
   try {
     const payload = await readAll(db);
     await postSheet({ action: 'backup_full', schedule: payload });
     await rememberBackup(db, 'full', payload.revision);
     await db.pool.query(
       `UPDATE schedule_backup_jobs SET status = 'done', last_error = '', updated_at = now()
-       WHERE scope = 'full' AND status IN ('pending', 'failed')`
+       WHERE status IN ('pending', 'failed')`
     );
     return true;
   } catch (err) {
@@ -749,6 +769,8 @@ module.exports = {
   loadYear: loadYear,
   applyOp: applyOp,
   backupSummary: backupSummary,
+  SCHEDULE_SHEET_ID: SCHEDULE_SHEET_ID,
+  scheduledBackupAllowed: scheduledBackupAllowed,
   runBackup: runBackup,
   requireScheduleUser: requireScheduleUser
 };

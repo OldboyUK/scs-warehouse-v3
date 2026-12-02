@@ -92,6 +92,7 @@
   var keyBody = document.getElementById('keyBody');
   var keyClose = document.getElementById('keyClose');
   var currentWeek = document.getElementById('currentWeek');
+  var scheduleBackup = document.getElementById('scheduleBackup');
   var mainMenu = document.getElementById('mainMenu');
   var leaveMenu = document.getElementById('leaveMenu');
   var activeCustomer = '';
@@ -2738,6 +2739,7 @@
       runSuffix.value = current.suffix;
       scrollToWeek(current.weekCommencing, true);
     });
+    if (scheduleBackup) scheduleBackup.addEventListener('click', requestBackup);
     mainMenu.addEventListener('click', function () {
       leaveMenu.hidden = false;
       document.getElementById('leaveMenuNo').focus();
@@ -2756,6 +2758,36 @@
         scrollTimer = null;
         syncVisibleWeek();
       }, 60);
+    });
+  }
+
+  function requestBackup() {
+    if (!scheduleBackup || scheduleBackup.disabled) return;
+    var label = scheduleBackup.textContent;
+    scheduleBackup.disabled = true;
+    scheduleBackup.textContent = 'Backing up…';
+    fetch('/.netlify/functions/schedule-backup-now', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    }).then(function (response) {
+      return response.json().then(function (body) {
+        return { ok: response.ok, status: response.status, body: body || {} };
+      }, function () {
+        return { ok: false, status: response.status, body: {} };
+      });
+    }).then(function (result) {
+      if (result.ok && result.body.configured && result.body.full) scheduleBackup.textContent = 'Backed up';
+      else if (result.ok && result.body.configured === false) scheduleBackup.textContent = 'Not set up';
+      else scheduleBackup.textContent = 'Backup failed';
+    }).catch(function () {
+      scheduleBackup.textContent = 'Backup failed';
+    }).then(function () {
+      window.setTimeout(function () {
+        scheduleBackup.disabled = false;
+        scheduleBackup.textContent = label;
+      }, 2500);
     });
   }
 

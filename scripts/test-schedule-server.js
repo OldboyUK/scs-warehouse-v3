@@ -466,6 +466,10 @@ assert.strictEqual(core.checkedBooking(block({
 })).booking.endDate, '2026-11-10');
 assert.strictEqual(core.checkedBooking(block()).booking.endDate, '');
 
+assert.strictEqual(core.SCHEDULE_SHEET_ID, '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s');
+assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-06T12:00:00Z')), false);
+assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-07T03:00:00Z')), true);
+assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-06-28T23:30:00Z')), true);
 assert.strictEqual(core.sheetShouldWrite(2, 4), true);
 assert.strictEqual(core.sheetShouldWrite(4, 4), true);
 assert.strictEqual(core.sheetShouldWrite(5, 4), false);
@@ -474,11 +478,13 @@ const handlers = require('../netlify/lib/scheduleHandlers');
 const yearFn = { handler: handlers.year };
 const mutateFn = { handler: handlers.mutate };
 const statusFn = { handler: handlers.backupStatus };
+const backupNowFn = { handler: handlers.backupNow };
 
 Promise.all([
   yearFn.handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { year: '2026' } }),
   mutateFn.handler({ httpMethod: 'POST', headers: {}, body: '{"ops":[]}' }),
   statusFn.handler({ httpMethod: 'GET', headers: {} }),
+  backupNowFn.handler({ httpMethod: 'POST', headers: {}, body: '{}' }),
   yearFn.handler({
     httpMethod: 'GET',
     headers: { cookie: session.cookieHeader(expired, false) },

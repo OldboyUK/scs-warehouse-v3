@@ -5,11 +5,14 @@
  * Deploy it as its own Apps Script web app (Execute as me, Who has access: Anyone).
  * In Project Settings → Script properties set:
  *   API_TOKEN      the same value as Netlify SCHEDULE_SCRIPT_TOKEN
- *   SCHEDULE_SSID  the spreadsheet that should hold the backup
+ *
+ * The backup is written to the production schedule spreadsheet.
  *
  * An incoming row is written only when its version is the same or newer than
  * the version already on the sheet. An older backup cannot roll a row backwards.
  */
+
+var SCHEDULE_SSID = '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s';
 
 var HEADERS = {
   Bookings: ['id', 'week_commencing', 'day', 'category', 'start_time', 'end_time', 'customer', 'product', 'liquid_code', 'packing_format', 'volume', 'legacy_text', 'background_colour', 'version', 'updated_by'],
@@ -183,8 +186,7 @@ function columnIndex(sheet, keyName) {
 }
 
 function sheetFor(name) {
-  var id = PropertiesService.getScriptProperties().getProperty('SCHEDULE_SSID');
-  var book = SpreadsheetApp.openById(id);
+  var book = SpreadsheetApp.openById(SCHEDULE_SSID);
   var sheet = book.getSheetByName(name);
   if (!sheet) {
     sheet = book.insertSheet(name);

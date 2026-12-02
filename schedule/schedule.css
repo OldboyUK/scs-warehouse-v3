@@ -80,8 +80,8 @@
 }
 
 .sch-legend-item {
-  height: 36px;
-  min-height: 36px;
+  height: calc(36px * 0.8);
+  min-height: calc(36px * 0.8);
   padding: 1px 4px;
   display: flex;
   align-items: center;
@@ -90,7 +90,7 @@
   color: #111;
   background: #fff;
   font-size: 10px;
-  font-weight: 400;
+  font-weight: 800;
   line-height: 1.02;
   letter-spacing: 0.01em;
   text-transform: uppercase;
@@ -250,11 +250,21 @@
   width: 248px;
 }
 
-.schedule-app .sch-current-week {
+.schedule-app .sch-current-week,
+.schedule-app .sch-backup-btn {
   min-height: 34px;
+  height: 34px;
   padding: 0 12px;
   font-weight: 800;
   white-space: nowrap;
+}
+
+.schedule-app .sch-backup-btn {
+  margin-left: 8px;
+}
+
+.schedule-app .sch-backup-btn:disabled {
+  opacity: 0.6;
 }
 
 .schedule-app .sch-menu {
@@ -2118,10 +2128,12 @@ html[data-theme="light"] .schedule-app .sch-recur-toggle input:checked {
     border-radius: 10px;
   }
 
-  .schedule-app #currentWeek {
+  .schedule-app #currentWeek,
+  .schedule-app .sch-backup-btn {
     flex: 1 1 auto;
     height: calc(34px * 0.8);
     min-height: calc(34px * 0.8);
+    margin-left: 0;
     padding: 0 10px;
     font-size: 0.78rem;
   }

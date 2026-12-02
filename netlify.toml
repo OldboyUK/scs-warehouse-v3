@@ -227,7 +227,12 @@
   external_node_modules = ["@netlify/database"]
 
 [functions."schedule-backup"]
-  schedule = "*/30 * * * *"
+  schedule = "0 */4 * * 1-6"
+  timeout = 60
+  external_node_modules = ["@netlify/database"]
+
+[functions."schedule-backup-now"]
+  timeout = 60
   external_node_modules = ["@netlify/database"]
 
 [functions."schedule-backup-status"]

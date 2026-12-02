@@ -5,5 +5,5 @@ import handlers from "../lib/scheduleHandlers.js";
 export default withLambda(handlers.backup);
 
 export const config = {
-  schedule: "*/30 * * * *"
+  schedule: "0 */4 * * 1-6"
 };
