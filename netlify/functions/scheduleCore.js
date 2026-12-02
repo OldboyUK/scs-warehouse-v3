@@ -575,43 +575,111 @@ function scheduledBackupAllowed(date) {
   return weekday !== 'Sun';
 }
 
+function visibleScriptText(text) {
+  return String(text || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
 function backupFailureMessage(text, parsed) {
   if (parsed && parsed.message) return String(parsed.message).slice(0, 300);
   const sample = String(text || '');
-  if (/sign in - google accounts|accounts\.google\.com|servicelogin/i.test(sample)) {
+  if (!sample.trim()) return 'The schedule script returned an empty response.';
+  if (/sign in - google accounts|accounts\.google\.com|choose an account|servicelogin/i.test(sample)) {
     return 'Google asked for a sign-in. Deploy the script as Execute as me, and set access to Anyone.';
   }
   if (/authorization is required|authorization needed|you need to authorize/i.test(sample)) {
     return 'The schedule script needs permission to edit the spreadsheet. Run it once in Apps Script and allow access, then deploy a new version.';
   }
-  return 'Google Sheets backup was rejected';
+  if (/script function not found:\s*dopost|duplicate function|syntax error/i.test(sample)) {
+    return 'The web app has no schedule backup. Deploy GOOGLE SCRIPTS/Schedule.js from its own Apps Script project and use that /exec address.';
+  }
+  if (/unable to open the file|does not exist|page not found/i.test(sample)) {
+    return 'The schedule web app address could not be opened. Use the /exec address from Deploy, Manage deployments.';
+  }
+  const visible = visibleScriptText(sample);
+  return visible ? ('Google Sheets backup was rejected. ' + visible) : 'Google Sheets backup was rejected';
+}
+
+function scriptHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch (err) {
+    return '';
+  }
+}
+
+function isScriptResultUrl(url) {
+  const host = scriptHost(url);
+  return host === 'script.google.com' || host === 'script.googleusercontent.com';
 }
 
 function scriptResultUrl(text) {
-  const match = String(text || '').match(/https:\/\/script\.googleusercontent\.com\/[^\s"'<>]+/i);
-  return match ? match[0].replace(/&amp;/g, '&') : '';
+  const patterns = [
+    /<a[^>]+href=["']([^"']+)["']/gi,
+    /<form[^>]+action=["']([^"']+)["']/gi,
+    /content=["']\d+\s*;\s*url=([^"']+)["']/gi,
+    /https:\/\/script\.googleusercontent\.com\/[^\s"'<>]+/gi
+  ];
+  for (let i = 0; i < patterns.length; i++) {
+    patterns[i].lastIndex = 0;
+    let match;
+    while ((match = patterns[i].exec(String(text || '')))) {
+      const url = String(match[1] || match[0]).replace(/&amp;/g, '&');
+      if (isScriptResultUrl(url)) return url;
+    }
+  }
+  return '';
+}
+
+function parseScriptJson(text) {
+  const sample = String(text || '').replace(/^\uFEFF/, '').trim();
+  try { return JSON.parse(sample); } catch (err) { /* the body may wrap the result */ }
+  const start = sample.indexOf('{"result"');
+  const end = sample.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(sample.slice(start, end + 1)); } catch (err) { return null; }
+  }
+  return null;
 }
 
 async function readScriptText(url, body) {
   const first = await fetch(url, {
     method: 'POST',
     redirect: 'manual',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'SCS-Schedule-Backup'
+    },
     body: body
   });
   const location = first.headers.get('location') || '';
+  const text = await first.text();
   if (first.status >= 300 && first.status < 400 && location) {
     const next = new URL(location, url).href;
     if (/accounts\.google\.com|ServiceLogin|signin/i.test(next)) {
       return '<html><title>Sign in - Google Accounts</title></html>';
     }
-    const second = await fetch(next, { method: 'GET', redirect: 'follow' });
-    return second.text();
+    if (isScriptResultUrl(next)) {
+      const second = await fetch(next, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: { 'User-Agent': 'SCS-Schedule-Backup' }
+      });
+      return second.text();
+    }
   }
-  const text = await first.text();
   const echoed = scriptResultUrl(text);
   if (echoed) {
-    const third = await fetch(echoed, { method: 'GET', redirect: 'follow' });
+    const third = await fetch(echoed, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { 'User-Agent': 'SCS-Schedule-Backup' }
+    });
     return third.text();
   }
   return text;
@@ -622,8 +690,7 @@ async function postSheet(payload) {
     token: process.env.SCHEDULE_SCRIPT_TOKEN,
     spreadsheetId: SCHEDULE_SHEET_ID
   }, payload)));
-  let parsed = null;
-  try { parsed = JSON.parse(text); } catch (err) { parsed = null; }
+  const parsed = parseScriptJson(text);
   if (!parsed || parsed.result !== 'ok') {
     throw new Error(backupFailureMessage(text, parsed));
   }
@@ -809,6 +876,7 @@ module.exports = {
   SCHEDULE_SHEET_ID: SCHEDULE_SHEET_ID,
   scheduledBackupAllowed: scheduledBackupAllowed,
   backupFailureMessage: backupFailureMessage,
+  parseScriptJson: parseScriptJson,
   runBackup: runBackup,
   requireScheduleUser: requireScheduleUser
 };

@@ -851,17 +851,22 @@
     return flush(scope === 'week' ? 'week' : 'block');
   }
 
-  function healAppointmentText() {
-    if (!acked || !acked.blocks) return;
+  function healSnapshotText(saved, current) {
+    if (!saved || !current) return;
     var previous = {};
-    acked.blocks.forEach(function (block) {
+    (saved.blocks || []).forEach(function (block) {
       if (block && block.id) previous[block.id] = block.freeText || '';
     });
-    state.blocks.forEach(function (block) {
+    var blocks = current === state ? state.blocks : (current.blocks || []);
+    blocks.forEach(function (block) {
       if (!block || block.schedule !== 'appointments') return;
       if (String(block.freeText || '').trim()) return;
       if (previous[block.id]) block.freeText = previous[block.id];
     });
+  }
+
+  function healAppointmentText() {
+    healSnapshotText(acked, state);
   }
 
   function snapshot() {
@@ -1201,6 +1206,7 @@
       else if (result && result.conflict) found.push(result);
       else if (result && result.error) problem = result.error;
     });
+    if (problem === 'The appointment details are missing.') healAppointmentText();
     if (found.length) {
       found.forEach(function (item) { conflicts.push(item); });
       setStatus('conflict');
@@ -1453,6 +1459,7 @@
     }).then(function (payload) {
       var cached = readCache()[String(year)];
       applyPayload(payload, true);
+      if (cached && cached.local && cached.acked) healSnapshotText(cached.acked, cached.local);
       var replay = cached && cached.local && cached.acked && root.ScheduleSync
         ? root.ScheduleSync.planChanges(cached.acked, cached.local, 'all')
         : [];
@@ -1478,8 +1485,10 @@
       if (cached && cached.server) {
         applyPayload(cached.server, true);
         if (cached.local) {
+          if (cached.acked) healSnapshotText(cached.acked, cached.local);
           restoreLocal(cached.local);
           acked = cached.acked || acked;
+          healAppointmentText();
         }
         setStatus(cached.local && isDirty() ? 'offline-changes' : 'offline');
         emitStatus();

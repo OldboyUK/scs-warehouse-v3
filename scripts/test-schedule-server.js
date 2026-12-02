@@ -471,6 +471,9 @@ assert.strictEqual(core.checkedBooking(block()).booking.endDate, '');
 assert.strictEqual(core.SCHEDULE_SHEET_ID, '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s');
 assert.strictEqual(core.backupFailureMessage('', { message: 'Unauthorized' }), 'Unauthorized');
 assert.ok(core.backupFailureMessage('<html><title>Sign in - Google Accounts</title></html>').indexOf('sign-in') !== -1);
+assert.ok(core.backupFailureMessage('<html>Script function not found: doPost</html>').indexOf('no schedule backup') !== -1);
+assert.ok(core.backupFailureMessage('<html><title>Error</title>Sorry, the file you have requested does not exist.</html>').indexOf('/exec address') !== -1);
+assert.strictEqual(core.parseScriptJson('{"ignored":true}{"result":"error","message":"Unauthorized"}').message, 'Unauthorized');
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-06T12:00:00Z')), false);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-12-07T03:00:00Z')), true);
 assert.strictEqual(core.scheduledBackupAllowed(new Date('2026-06-28T23:30:00Z')), true);
@@ -484,7 +487,69 @@ const mutateFn = { handler: handlers.mutate };
 const statusFn = { handler: handlers.backupStatus };
 const backupNowFn = { handler: handlers.backupNow };
 
+const memory = {};
+global.localStorage = {
+  getItem: function (key) { return Object.prototype.hasOwnProperty.call(memory, key) ? memory[key] : null; },
+  setItem: function (key, value) { memory[key] = String(value); },
+  removeItem: function (key) { delete memory[key]; }
+};
+const keptAppointment = {
+  id: 'appt-text1',
+  weekCommencing: '2026-11-09',
+  day: 'tuesday',
+  category: 'engineering',
+  startTime: '07:00',
+  endTime: '09:00',
+  customer: '',
+  product: '',
+  liquidCode: '',
+  packingFormat: '',
+  freeText: 'Boiler service',
+  volume: null,
+  legacyText: '',
+  backgroundColour: '#ff0000',
+  schedule: 'appointments',
+  blockType: 'booking',
+  laneSpan: 1,
+  endDate: '',
+  version: 3
+};
+memory.scs_schedule_cache_v1 = JSON.stringify({
+  '2026': {
+    acked: { blocks: [keptAppointment], dayNotes: {}, weeks: {} },
+    local: { blocks: [Object.assign({}, keptAppointment, { freeText: '' })], dayNotes: {}, weeks: {} }
+  }
+});
+let replayedAppointment = false;
+const originalFetch = global.fetch;
+global.fetch = function (url) {
+  if (String(url).indexOf('schedule-year') !== -1) {
+    return Promise.resolve({
+      status: 200,
+      ok: true,
+      json: function () {
+        return Promise.resolve({
+          year: 2026,
+          bookings: [keptAppointment],
+          dayNotes: [],
+          weeks: [],
+          backup: { configured: true, pending: 0, failed: 0, lastFullAt: null }
+        });
+      }
+    });
+  }
+  replayedAppointment = true;
+  return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ results: [] }); } });
+};
+
+const replayCheck = scheduleData.loadYear(2026).then(function () {
+  assert.strictEqual(replayedAppointment, false);
+  assert.strictEqual(scheduleData.getBlock('appt-text1').freeText, 'Boiler service');
+  global.fetch = originalFetch;
+});
+
 Promise.all([
+  replayCheck,
   yearFn.handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { year: '2026' } }),
   mutateFn.handler({ httpMethod: 'POST', headers: {}, body: '{"ops":[]}' }),
   statusFn.handler({ httpMethod: 'GET', headers: {} }),
@@ -495,7 +560,7 @@ Promise.all([
     queryStringParameters: { year: '2026' }
   })
 ]).then(function (responses) {
-  responses.forEach(function (response) {
+  responses.slice(1).forEach(function (response) {
     assert.strictEqual(response.statusCode, 401);
     assert.strictEqual(JSON.parse(response.body).error, 'unauthorised');
   });
