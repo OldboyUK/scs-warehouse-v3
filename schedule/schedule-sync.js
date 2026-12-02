@@ -164,7 +164,10 @@
   }
 
   function copyBlock(block) {
-    var cip = block.blockType === 'cip' && block.schedule !== 'blending' && block.schedule !== 'appointments';
+    var laneBlock = (block.blockType === 'cip' || block.blockType === 'custom') &&
+      block.schedule !== 'blending' && block.schedule !== 'appointments';
+    var custom = laneBlock && block.blockType === 'custom';
+    var cipText = laneBlock && block.blockType === 'cip' && root.ScheduleData ? root.ScheduleData.cipKind(block.freeText) : '';
     return {
       id: block.id,
       weekCommencing: block.weekCommencing,
@@ -172,18 +175,18 @@
       category: block.category,
       startTime: block.startTime,
       endTime: block.endTime,
-      customer: cip ? '' : (block.customer || ''),
-      product: cip ? '' : (block.product || ''),
-      liquidCode: cip ? '' : (block.liquidCode || ''),
-      packingFormat: cip ? '' : (block.schedule === 'production' || !block.schedule ? (block.packingFormat || '') : ''),
-      freeText: cip || block.schedule === 'production' || !block.schedule ? '' : (block.freeText || ''),
-      volume: cip || block.schedule === 'appointments' || block.volume == null ? null : Number(block.volume),
-      legacyText: cip || block.schedule === 'appointments' ? '' : (block.legacyText || ''),
-      backgroundColour: cip ? '#a4c2f4' : block.backgroundColour,
+      customer: laneBlock ? '' : (block.customer || ''),
+      product: laneBlock ? '' : (block.product || ''),
+      liquidCode: laneBlock ? '' : (block.liquidCode || ''),
+      packingFormat: laneBlock ? '' : (block.schedule === 'production' || !block.schedule ? (block.packingFormat || '') : ''),
+      freeText: custom ? (block.freeText || '') : (cipText || (laneBlock || block.schedule === 'production' || !block.schedule ? '' : (block.freeText || ''))),
+      volume: laneBlock || block.schedule === 'appointments' || block.volume == null ? null : Number(block.volume),
+      legacyText: laneBlock || block.schedule === 'appointments' ? '' : (block.legacyText || ''),
+      backgroundColour: block.blockType === 'cip' && laneBlock ? '#a4c2f4' : (custom ? '#f6b26b' : block.backgroundColour),
       schedule: block.schedule === 'blending' || block.schedule === 'appointments' ? block.schedule : 'production',
-      blockType: cip ? 'cip' : 'booking',
-      laneSpan: cip ? Math.max(1, Math.round(Number(block.laneSpan) || 1)) : 1,
-      endDate: cip || block.schedule === 'blending' || block.schedule === 'appointments' ? '' : (block.endDate || '')
+      blockType: laneBlock ? (custom ? 'custom' : 'cip') : 'booking',
+      laneSpan: laneBlock ? Math.max(1, Math.round(Number(block.laneSpan) || 1)) : 1,
+      endDate: laneBlock || block.schedule === 'blending' || block.schedule === 'appointments' ? '' : (block.endDate || '')
     };
   }
 

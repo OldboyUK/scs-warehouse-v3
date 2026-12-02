@@ -26,6 +26,8 @@
   var runSuffix = document.getElementById('runSuffix');
   var modal = document.getElementById('blockEditor');
   var cipChoice = document.getElementById('cipChoice');
+  var cipType = document.getElementById('cipType');
+  var customChoice = document.getElementById('customChoice');
   var editorTitle = document.getElementById('editorTitle');
   var editorLane = document.getElementById('editorLane');
   var editorError = document.getElementById('editorError');
@@ -34,6 +36,10 @@
   var editorLiquid = document.getElementById('editorLiquid');
   var editorFormat = document.getElementById('editorFormat');
   var editorFree = document.getElementById('editorFree');
+  var editorFreeLabel = document.getElementById('editorFreeLabel');
+  var editorAllDayWrap = document.getElementById('editorAllDayWrap');
+  var editorAllDay = document.getElementById('editorAllDay');
+  var customRecall = { start: 180, end: 240 };
   var editorDetails = document.getElementById('editorDetails');
   var editorCard = document.querySelector('#blockEditor .sch-modal-card');
   var editorVolume = document.getElementById('editorVolume');
@@ -109,6 +115,10 @@
 
   function laneCount() {
     return activeCategories().length;
+  }
+
+  function isLaneBlock(block) {
+    return !!(block && (block.blockType === 'cip' || block.blockType === 'custom'));
   }
 
   function laneKey(week, day, category) {
@@ -287,7 +297,7 @@
     node.appendChild(north);
     node.appendChild(text);
     node.appendChild(south);
-    if (block.blockType === 'cip') {
+    if (isLaneBlock(block)) {
       var west = document.createElement('span');
       west.className = 'prod-handle prod-handle-w';
       west.dataset.edge = 'lanes-west';
@@ -354,7 +364,7 @@
     var spanStart = 0;
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
-      if (item.kind !== 'cip' || item.end <= zone.start || item.start >= zone.end) continue;
+      if ((item.kind !== 'cip' && item.kind !== 'custom') || item.end <= zone.start || item.start >= zone.end) continue;
       var node = blockElement(item.id);
       var host = node && node.closest('.sch-cip-span');
       if (!host) continue;
@@ -398,7 +408,7 @@
       var lanes = {};
       data.getState().blocks.forEach(function (block) {
         if ((block.schedule || 'production') !== 'production') return;
-        var pieces = block.blockType === 'cip'
+        var pieces = isLaneBlock(block)
           ? [{ week: block.weekCommencing, day: block.day, start: Number(block.startOffset), end: Number(block.endOffset), span: block.laneSpan || 1, category: block.category }]
           : data.blockSegments(block).map(function (segment) {
             return {
@@ -428,7 +438,7 @@
             id: block.id,
             start: start,
             end: end,
-            kind: block.blockType === 'cip' ? 'cip' : 'booking',
+            kind: isLaneBlock(block) ? block.blockType : 'booking',
             span: span,
             column: parseInt(lane.style.gridColumn, 10) - i
           });
@@ -524,7 +534,7 @@
   }
 
   function attachBlock(block) {
-    if (block.blockType !== 'cip') {
+    if (!isLaneBlock(block)) {
       var segments = data.blockSegments(block);
       var first = null;
       segments.forEach(function (segment) {
@@ -635,7 +645,7 @@
     for (var i = 0; i < boards.length; i++) placeGrid(boards[i]);
     var blocks = data.getState().blocks;
     for (var b = 0; b < blocks.length; b++) {
-      if (blocks[b].blockType !== 'cip') continue;
+      if (!isLaneBlock(blocks[b])) continue;
       if ((blocks[b].schedule || 'production') !== view) continue;
       var node = blockElement(blocks[b].id);
       if (!node) continue;
@@ -885,6 +895,12 @@
     editorMode = null;
     editorBlockType = '';
     editorCard.classList.remove('is-cip');
+    editorCard.classList.remove('is-custom');
+    if (editorAllDayWrap) editorAllDayWrap.hidden = true;
+    if (editorAllDay) editorAllDay.checked = false;
+    if (editorStart) editorStart.disabled = false;
+    if (editorEnd) editorEnd.disabled = false;
+    if (editorFreeLabel) editorFreeLabel.textContent = 'Notes (Optional)';
     editorSnapshot = null;
     editorCategory = '';
     modal.hidden = true;
@@ -906,12 +922,13 @@
       legacyText: block.legacyText,
       backgroundColour: block.backgroundColour,
       laneSpan: block.laneSpan || 1,
-      endDate: block.endDate || ''
+      endDate: block.endDate || '',
+      freeText: block.freeText || ''
     };
   }
 
   function placeBlock(block) {
-    if (block.blockType !== 'cip' && (block.endDate || blockElements(block.id).length > 1)) {
+    if (!isLaneBlock(block) && (block.endDate || blockElements(block.id).length > 1)) {
       removeBlockNodes(block.id);
       var placed = attachBlock(block);
       markBlockChrome(block.id);
@@ -920,7 +937,7 @@
     }
     var node = blockElement(block.id);
     if (!node) return null;
-    if (block.blockType === 'cip') {
+    if (isLaneBlock(block)) {
       var span = node.parentElement;
       if (!span || !span.classList.contains('sch-cip-span')) {
         span = document.createElement('div');
@@ -955,7 +972,8 @@
       legacyText: editorSnapshot.legacyText,
       backgroundColour: editorSnapshot.backgroundColour,
       laneSpan: editorSnapshot.laneSpan,
-      endDate: editorSnapshot.endDate || ''
+      endDate: editorSnapshot.endDate || '',
+      freeText: editorSnapshot.freeText || ''
     });
     if (restored) placeBlock(restored);
   }
@@ -1040,7 +1058,7 @@
   }
 
   function syncRecur() {
-    var show = editorMode === 'add' && view === 'production' && editorBlockType !== 'cip';
+    var show = editorMode === 'add' && view === 'production' && editorBlockType !== 'cip' && editorBlockType !== 'custom';
     editorRecur.hidden = !show;
     if (!show) {
       editorRecurOn.checked = false;
@@ -1089,7 +1107,7 @@
   }
 
   function syncSpan() {
-    var show = view === 'production' && editorBlockType !== 'cip' && (editorMode === 'add' || editorMode === 'edit');
+    var show = view === 'production' && editorBlockType !== 'cip' && editorBlockType !== 'custom' && (editorMode === 'add' || editorMode === 'edit');
     editorSpan.hidden = !show;
     if (!show) {
       editorSpanOn.checked = false;
@@ -1107,6 +1125,7 @@
 
   function formReady() {
     if (editorBlockType === 'cip') return true;
+    if (editorBlockType === 'custom') return String(editorFree.value || '').trim().length > 0;
     if (view === 'appointments') return String(editorDetails.value || '').trim().length > 0;
     if (spanProblem() || recurrenceProblem()) return false;
     return products.ready() &&
@@ -1616,11 +1635,13 @@
       refreshSubmit();
       return;
     }
-    if (editorBlockType === 'cip' && editorMode === 'edit') {
-      var cipUpdated = data.updateBlock(editingId, {
+    if ((editorBlockType === 'cip' || editorBlockType === 'custom') && editorMode === 'edit') {
+      var lanePatch = {
         startOffset: Number(editorStart.value),
         endOffset: Number(editorEnd.value)
-      });
+      };
+      if (editorBlockType === 'custom') lanePatch.freeText = String(editorFree.value || '').trim();
+      var cipUpdated = data.updateBlock(editingId, lanePatch);
       if (cipUpdated) placeBlock(cipUpdated);
       data.persist('block');
       if (cipUpdated) releaseNight(cipUpdated.weekCommencing);
@@ -1719,8 +1740,9 @@
       if (previous) previous.classList.remove('is-editing');
     }
     editingId = id;
-    editorBlockType = block.blockType === 'cip' ? 'cip' : '';
+    editorBlockType = block.blockType === 'cip' ? 'cip' : (block.blockType === 'custom' ? 'custom' : '');
     editorCard.classList.toggle('is-cip', editorBlockType === 'cip');
+    editorCard.classList.toggle('is-custom', editorBlockType === 'custom');
     editorCategory = block.category;
     draft = null;
     editorSnapshot = copyBlock(block);
@@ -1731,11 +1753,27 @@
       editorTitle.textContent = 'CIP';
       editorConfirm.textContent = 'Save changes';
     }
+    if (editorBlockType === 'custom') {
+      editorTitle.textContent = 'Custom';
+      editorConfirm.textContent = 'Save changes';
+      if (editorFreeLabel) editorFreeLabel.textContent = 'Please enter custom text';
+      if (editorAllDayWrap) editorAllDayWrap.hidden = false;
+    }
     markBlockChrome(id);
     filling = true;
     editorLane.textContent = weekHeading(block.weekCommencing) + ' · ' + dayLabel(block.day) + ' · ' + categoryLabel(block.category);
     fillForm(block.customer, block.product, block.packingFormat);
-    editorFree.value = view === 'blending' ? (block.freeText || '') : '';
+    editorFree.value = editorBlockType === 'custom' || view === 'blending' ? (block.freeText || '') : '';
+    if (editorBlockType === 'custom' && editorAllDay) {
+      var wholeDay = block.startOffset === 0 && block.endOffset === data.NIGHT_AFTER;
+      editorAllDay.checked = wholeDay;
+      editorStart.disabled = wholeDay;
+      editorEnd.disabled = wholeDay;
+      if (!wholeDay) {
+        customRecall.start = block.startOffset;
+        customRecall.end = block.endOffset;
+      }
+    }
     editorDetails.value = view === 'appointments' ? (block.freeText || '') : '';
     editorVolume.value = block.volume == null ? '' : String(block.volume);
     fillStartOptions(block.startOffset);
@@ -1746,7 +1784,8 @@
     refreshVolumeMessage();
     refreshSubmit();
     modal.hidden = false;
-    if (editorBlockType === 'cip') editorDismiss.focus();
+    if (editorBlockType === 'custom') editorFree.focus();
+    else if (editorBlockType === 'cip') editorDismiss.focus();
     else if (view === 'appointments') editorDetails.focus();
     else if (products.ready()) focusCustomerField();
   }
@@ -1793,7 +1832,7 @@
   function applyTimes(start, end) {
     if (!editingId) return;
     var patch = { startOffset: start, endOffset: end };
-    if (view === 'production' && editorBlockType !== 'cip') patch.endDate = chosenEndDate();
+    if (view === 'production' && editorBlockType !== 'cip' && editorBlockType !== 'custom') patch.endDate = chosenEndDate();
     var previous = data.getBlock(editingId);
     var nights = previous ? data.blockWeeks(previous) : [];
     var updated = data.updateBlock(editingId, patch);
@@ -2041,8 +2080,8 @@
     } else if (drag.kind === 'move') {
       var length = end - start;
       var lane = laneUnderPoint(clientX, clientY);
-      if (lane && drag.blockType === 'cip' && view !== 'production') lane = null;
-      else if (lane && view !== 'appointments' && drag.blockType !== 'cip' && lane.dataset.category !== drag.category) lane = null;
+      if (lane && (drag.blockType === 'cip' || drag.blockType === 'custom') && view !== 'production') lane = null;
+      else if (lane && view !== 'appointments' && drag.blockType !== 'cip' && drag.blockType !== 'custom' && lane.dataset.category !== drag.category) lane = null;
       clearDropTarget();
       var otherWeek = lane && lane.dataset.week !== drag.week;
       if (otherWeek) {
@@ -2068,7 +2107,7 @@
       if (lane) {
         patch.day = lane.dataset.day;
         patch.weekCommencing = lane.dataset.week;
-        if (drag.blockType === 'cip') {
+        if (drag.blockType === 'cip' || drag.blockType === 'custom') {
           var hit = categoryIndex(lane.dataset.category);
           var span = drag.laneSpan || 1;
           var origin = hit - (drag.grabOffset || 0);
@@ -2179,12 +2218,12 @@
 
     if (blockNode) {
       var moving = data.getBlock(blockNode.dataset.id);
-      var cip = moving && moving.blockType === 'cip';
+      var spanning = isLaneBlock(moving);
       drag = {
         kind: handle ? handle.dataset.edge : 'move',
         pointerId: event.pointerId,
         id: blockNode.dataset.id,
-        blockType: cip ? 'cip' : 'booking',
+        blockType: spanning ? moving.blockType : 'booking',
         x: event.clientX,
         y: event.clientY,
         moved: false,
@@ -2202,7 +2241,7 @@
         nightAtStart: {},
         touchPending: event.pointerType === 'touch' && !handle
       };
-      if (cip) {
+      if (spanning) {
         var hitIndex = laneIndexAt(drag.week, drag.day, event.clientX);
         drag.grabOffset = Math.max(0, Math.min(drag.laneSpan - 1, hitIndex - drag.startIndex));
       }
@@ -2732,7 +2771,7 @@
       swatch.setAttribute('aria-label', status.label);
       swatch.setAttribute('aria-pressed', 'false');
       swatch.addEventListener('click', function () {
-        if (editorBlockType === 'cip') return;
+        if (editorBlockType === 'cip' || editorBlockType === 'custom') return;
         if (editorMode === 'add' && draft) {
           draft.backgroundColour = colour;
           markSwatch(colour);
@@ -2871,8 +2910,20 @@
       refreshSubmit();
     });
     editorFree.addEventListener('input', function () {
-      if (filling || view !== 'blending') return;
+      if (filling || (view !== 'blending' && editorBlockType !== 'custom')) return;
       refreshSubmit();
+    });
+    if (editorAllDay) editorAllDay.addEventListener('change', function () {
+      if (filling || editorBlockType !== 'custom' || !editingId) return;
+      editorStart.disabled = editorAllDay.checked;
+      editorEnd.disabled = editorAllDay.checked;
+      if (editorAllDay.checked) {
+        customRecall.start = Number(editorStart.value);
+        customRecall.end = Number(editorEnd.value);
+        applyTimes(0, data.NIGHT_AFTER);
+      } else {
+        applyTimes(customRecall.start, customRecall.end);
+      }
     });
     editorVolume.addEventListener('input', function () {
       if (filling) return;
@@ -2947,6 +2998,14 @@
     }
     if (!scheduleMenu.hidden) {
       closeScheduleMenu();
+      return;
+    }
+    if (customChoice && !customChoice.hidden) {
+      closeCustomChoice();
+      return;
+    }
+    if (cipType && !cipType.hidden) {
+      closeCipType();
       return;
     }
     if (cipChoice && !cipChoice.hidden) {
@@ -3064,6 +3123,10 @@
   var cipChoiceLane = document.getElementById('cipChoiceLane');
   var cipChoiceQuestion = document.getElementById('cipChoiceQuestion');
   var cipChoiceCancel = document.getElementById('cipChoiceCancel');
+  var cipTypeLane = document.getElementById('cipTypeLane');
+  var cipTypeCancel = document.getElementById('cipTypeCancel');
+  var cipTypeAcid = document.getElementById('cipTypeAcid');
+  var cipTypeCaustic = document.getElementById('cipTypeCaustic');
   var menuTarget = null;
   var menuPoint = { x: 0, y: 0 };
 
@@ -3077,11 +3140,13 @@
 
   function closeScheduleMenu() {
     scheduleMenu.hidden = true;
-    if (!cipChoice || cipChoice.hidden) menuTarget = null;
+    var choiceOpen = (cipChoice && !cipChoice.hidden) || (cipType && !cipType.hidden) || (customChoice && !customChoice.hidden);
+    if (!choiceOpen) menuTarget = null;
   }
 
   function closeCipChoice() {
     cipChoice.hidden = true;
+    if (cipType) cipType.hidden = true;
     menuTarget = null;
   }
 
@@ -3101,7 +3166,7 @@
   }
 
   function openScheduleMenu(x, y, lane) {
-    if (!cipChoice.hidden) return;
+    if (!cipChoice.hidden || (cipType && !cipType.hidden) || (customChoice && !customChoice.hidden)) return;
     menuPoint.x = x;
     menuPoint.y = y;
     menuTarget = {
@@ -3123,9 +3188,39 @@
     scheduleMenuLine.focus();
   }
 
+  var cipSpanAll = false;
+
+  function showCipType() {
+    if (!menuTarget || !cipType) return;
+    var line = categoryLabel(cipSpanAll ? data.CATEGORIES[0].id : menuTarget.category).toUpperCase();
+    var where = cipSpanAll ? 'ALL PRODUCTION LINES' : line;
+    cipTypeLane.textContent = weekHeading(menuTarget.week) + ' · ' + dayLabel(menuTarget.day) + ' · ' + where;
+    cipChoice.hidden = true;
+    cipType.hidden = false;
+    cipTypeAcid.focus();
+  }
+
+  function closeCipType() {
+    if (!cipType) return;
+    cipType.hidden = true;
+    if (menuTarget) {
+      cipChoice.hidden = false;
+      scheduleMenuLine.focus();
+    }
+  }
+
   function addCipBlock(spanAll) {
+    if (!menuTarget || view !== 'production') return;
+    cipSpanAll = !!spanAll;
+    showCipType();
+  }
+
+  function finishCip(kind) {
     var target = menuTarget;
-    closeCipChoice();
+    var spanAll = cipSpanAll;
+    if (cipType) cipType.hidden = true;
+    cipChoice.hidden = true;
+    menuTarget = null;
     if (!target || view !== 'production') return;
     var category = target.category;
     var laneSpan = 1;
@@ -3140,6 +3235,7 @@
       startOffset: target.hour * 60,
       endOffset: target.hour * 60 + 60,
       backgroundColour: data.CIP_COLOUR,
+      freeText: kind,
       schedule: 'production',
       blockType: 'cip',
       weekCommencing: target.week
@@ -3160,10 +3256,153 @@
     openScheduleMenu(event.clientX, event.clientY, lane);
   });
 
+  var scheduleMenuCustom = document.getElementById('scheduleMenuCustom');
+  var customChoiceLane = document.getElementById('customChoiceLane');
+  var customChoiceText = document.getElementById('customChoiceText');
+  var customChoiceStart = document.getElementById('customChoiceStart');
+  var customChoiceEnd = document.getElementById('customChoiceEnd');
+  var customChoiceAllDay = document.getElementById('customChoiceAllDay');
+  var customChoiceError = document.getElementById('customChoiceError');
+  var customChoiceCancel = document.getElementById('customChoiceCancel');
+  var customChoiceLine = document.getElementById('customChoiceLine');
+  var customChoiceAll = document.getElementById('customChoiceAll');
+
+  function fillCustomStart(selected) {
+    customChoiceStart.innerHTML = '';
+    for (var offset = 0; offset <= data.DAY_LENGTH - 60; offset += 60) {
+      var option = document.createElement('option');
+      option.value = String(offset);
+      option.textContent = data.minutesToLabel(offset);
+      customChoiceStart.appendChild(option);
+    }
+    customChoiceStart.value = String(selected);
+  }
+
+  function fillCustomEnd(start, selected) {
+    customChoiceEnd.innerHTML = '';
+    for (var offset = start + 60; offset <= data.DAY_LENGTH; offset += 60) {
+      var option = document.createElement('option');
+      option.value = String(offset);
+      option.textContent = endOptionLabel(offset);
+      customChoiceEnd.appendChild(option);
+    }
+    if (Number(selected) <= start) selected = Math.min(start + 60, data.DAY_LENGTH);
+    customChoiceEnd.value = String(selected);
+  }
+
+  function customTimes() {
+    if (customChoiceAllDay.checked) return { start: 0, end: data.NIGHT_AFTER };
+    return { start: Number(customChoiceStart.value), end: Number(customChoiceEnd.value) };
+  }
+
+  function showCustomError(message) {
+    customChoiceError.textContent = message || '';
+    customChoiceError.hidden = !message;
+  }
+
+  function closeCustomChoice() {
+    if (!customChoice) return;
+    customChoice.hidden = true;
+    menuTarget = null;
+    showCustomError('');
+  }
+
+  function showCustomChoice() {
+    if (!menuTarget || view !== 'production' || !customChoice) return;
+    var start = menuTarget.hour * 60;
+    var line = categoryLabel(menuTarget.category).toUpperCase();
+    customChoiceLane.textContent = weekHeading(menuTarget.week) + ' · ' + dayLabel(menuTarget.day) + ' · ' + line;
+    customChoiceText.value = '';
+    customChoiceAllDay.checked = false;
+    customChoiceStart.disabled = false;
+    customChoiceEnd.disabled = false;
+    fillCustomStart(start);
+    fillCustomEnd(start, start + 60);
+    showCustomError('');
+    scheduleMenu.hidden = true;
+    customChoice.hidden = false;
+    customChoiceText.focus();
+  }
+
+  function addCustomBlock(spanAll) {
+    var target = menuTarget;
+    var text = String(customChoiceText.value || '').trim();
+    if (!text) {
+      showCustomError('Please enter custom text.');
+      customChoiceText.focus();
+      return;
+    }
+    var times = customTimes();
+    if (!(times.end > times.start)) {
+      showCustomError('Choose a finish time after the start.');
+      return;
+    }
+    closeCustomChoice();
+    if (!target || view !== 'production') return;
+    var category = target.category;
+    var laneSpan = 1;
+    if (spanAll) {
+      category = data.CATEGORIES[0].id;
+      laneSpan = data.CATEGORIES.length;
+    }
+    var created = data.addBlock({
+      day: target.day,
+      category: category,
+      laneSpan: laneSpan,
+      startOffset: times.start,
+      endOffset: times.end,
+      freeText: text,
+      backgroundColour: data.CUSTOM_COLOUR,
+      schedule: 'production',
+      blockType: 'custom',
+      weekCommencing: target.week
+    });
+    if (!created) return;
+    attachBlock(created);
+    data.persist('block');
+    releaseNight(created.weekCommencing);
+    paintSaturday(boardFor(created.weekCommencing));
+  }
+
   scheduleMenuCip.addEventListener('click', showCipChoice);
+  scheduleMenuCustom.addEventListener('click', showCustomChoice);
   scheduleMenuLine.addEventListener('click', function () { addCipBlock(false); });
   scheduleMenuAll.addEventListener('click', function () { addCipBlock(true); });
   cipChoiceCancel.addEventListener('click', closeCipChoice);
+  cipTypeCancel.addEventListener('click', closeCipType);
+  cipTypeAcid.addEventListener('click', function () { finishCip('Acid Wash'); });
+  cipTypeCaustic.addEventListener('click', function () { finishCip('Caustic'); });
+  cipType.addEventListener('pointerdown', function (event) {
+    if (event.target === cipType) closeCipType();
+  });
+  customChoiceCancel.addEventListener('click', closeCustomChoice);
+  customChoiceLine.addEventListener('click', function () { addCustomBlock(false); });
+  customChoiceAll.addEventListener('click', function () { addCustomBlock(true); });
+  customChoiceAllDay.addEventListener('change', function () {
+    var on = customChoiceAllDay.checked;
+    customChoiceStart.disabled = on;
+    customChoiceEnd.disabled = on;
+    if (on) {
+      fillCustomStart(0);
+      fillCustomEnd(0, data.NIGHT_AFTER);
+      return;
+    }
+    var start = menuTarget ? menuTarget.hour * 60 : 0;
+    fillCustomStart(start);
+    fillCustomEnd(start, start + 60);
+  });
+  customChoiceStart.addEventListener('change', function () {
+    if (customChoiceAllDay.checked) return;
+    var start = Number(customChoiceStart.value);
+    var end = Number(customChoiceEnd.value);
+    fillCustomEnd(start, end);
+  });
+  customChoiceText.addEventListener('input', function () {
+    if (String(customChoiceText.value || '').trim()) showCustomError('');
+  });
+  customChoice.addEventListener('pointerdown', function (event) {
+    if (event.target === customChoice) closeCustomChoice();
+  });
   cipChoice.addEventListener('pointerdown', function (event) {
     if (event.target === cipChoice) closeCipChoice();
   });

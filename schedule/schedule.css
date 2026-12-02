@@ -1274,8 +1274,39 @@
 .schedule-app .sch-modal-card.is-cip .sch-pair,
 .schedule-app .sch-modal-card.is-cip #editorStatus,
 .schedule-app .sch-modal-card.is-cip #editorColourLabel,
-.schedule-app .sch-modal-card.is-cip #editorSwatches {
+.schedule-app .sch-modal-card.is-cip #editorSwatches,
+.schedule-app .sch-modal-card.is-custom .sch-customer,
+.schedule-app .sch-modal-card.is-custom .sch-pair,
+.schedule-app .sch-modal-card.is-custom #editorStatus,
+.schedule-app .sch-modal-card.is-custom #editorColourLabel,
+.schedule-app .sch-modal-card.is-custom #editorSwatches {
   display: none;
+}
+
+.schedule-app .sch-modal-card.is-custom label.sch-free {
+  display: flex;
+  flex-direction: column;
+}
+
+.schedule-app .sch-custom-day[hidden] {
+  display: none !important;
+}
+
+.sch-custom-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-top: 14px;
+}
+
+.sch-custom-when .sch-times {
+  flex: 1 1 280px;
+}
+
+.schedule-app .sch-modal label.sch-custom-all-day {
+  flex: 0 1 180px;
+  margin: 0 0 8px;
 }
 
 .sch-modal[hidden] {

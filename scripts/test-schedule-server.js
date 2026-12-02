@@ -305,6 +305,65 @@ assert.strictEqual(wideCip.category, 'keg');
 const clampedCip = scheduleData.updateBlock(cipBlock.id, { category: 'bibs', laneSpan: 3 });
 assert.strictEqual(clampedCip.category, 'bibs');
 assert.strictEqual(clampedCip.laneSpan, 2);
+assert.strictEqual(cipBlock.text, 'CIP');
+const acidCip = scheduleData.addBlock({
+  day: 'wednesday', category: 'bottles', startOffset: 240, endOffset: 300,
+  weekCommencing: '2026-11-09', blockType: 'cip', freeText: 'Acid Wash', schedule: 'production'
+});
+assert.strictEqual(acidCip.text, 'Acid Wash CIP');
+assert.strictEqual(acidCip.freeText, 'Acid Wash');
+assert.strictEqual(acidCip.backgroundColour, '#a4c2f4');
+assert.strictEqual(scheduleData.updateBlock(acidCip.id, { startOffset: 300, endOffset: 360 }).text, 'Acid Wash CIP');
+assert.strictEqual(scheduleData.addBlock({
+  day: 'wednesday', category: 'keg', startOffset: 240, endOffset: 300,
+  weekCommencing: '2026-11-09', blockType: 'cip', freeText: 'Caustic', schedule: 'production'
+}).text, 'Caustic CIP');
+assert.strictEqual(scheduleData.addBlock({
+  day: 'wednesday', category: 'owk', startOffset: 240, endOffset: 300,
+  weekCommencing: '2026-11-09', blockType: 'cip', freeText: 'Bleach', schedule: 'production'
+}).text, 'CIP');
+assert.strictEqual(core.checkedBooking(block({
+  id: 'cip-acid01', blockType: 'cip', freeText: 'Acid Wash', volume: null
+})).booking.freeText, 'Acid Wash');
+assert.strictEqual(core.checkedBooking(block({
+  id: 'cip-other1', blockType: 'cip', freeText: 'Bleach', volume: null
+})).booking.freeText, '');
+
+const custom = core.checkedBooking(block({
+  id: 'custom-0001',
+  blockType: 'custom',
+  freeText: 'Tank clean',
+  customer: 'Should be cleared',
+  product: 'PLACEHOLDER',
+  volume: 500,
+  laneSpan: 5,
+  backgroundColour: '#ff0000'
+}));
+assert.strictEqual(custom.booking.blockType, 'custom');
+assert.strictEqual(custom.booking.freeText, 'Tank clean');
+assert.strictEqual(custom.booking.customer, '');
+assert.strictEqual(custom.booking.product, '');
+assert.strictEqual(custom.booking.volume, null);
+assert.strictEqual(custom.booking.laneSpan, 5);
+assert.strictEqual(custom.booking.backgroundColour, '#f6b26b');
+assert.strictEqual(custom.booking.endDate, '');
+assert.ok(core.checkedBooking(block({
+  id: 'custom-0002', schedule: 'blending', category: 'base_in', blockType: 'custom', volume: 200
+})).error);
+const customBlock = scheduleData.addBlock({
+  day: 'thursday', category: 'owk', startOffset: 0, endOffset: 900,
+  weekCommencing: '2026-11-09', blockType: 'custom', freeText: 'Line down', schedule: 'production', laneSpan: 1
+});
+assert.ok(customBlock);
+assert.strictEqual(customBlock.text, 'Line down');
+assert.strictEqual(customBlock.backgroundColour, '#f6b26b');
+assert.strictEqual(customBlock.endOffset, 900);
+assert.strictEqual(scheduleData.updateBlock(customBlock.id, { freeText: 'Back online' }).text, 'Back online');
+assert.strictEqual(scheduleData.updateBlock(customBlock.id, { backgroundColour: '#ff0000' }).backgroundColour, '#f6b26b');
+assert.strictEqual(scheduleData.addBlock({
+  day: 'thursday', category: 'filtering', startOffset: 0, endOffset: 60,
+  weekCommencing: '2026-11-09', blockType: 'custom', freeText: 'No', schedule: 'blending'
+}), null);
 
 assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-07', 2, '2027-03-31'), [
   '2026-12-07',

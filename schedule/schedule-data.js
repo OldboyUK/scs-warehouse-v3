@@ -15,6 +15,7 @@
   var DAY_START = 5 * 60;
   var DEFAULT_COLOUR = '#ff0000';
   var CIP_COLOUR = '#a4c2f4';
+  var CUSTOM_COLOUR = '#f6b26b';
 
   var DAYS = [
     { id: 'monday', label: 'Monday' },
@@ -156,7 +157,7 @@
   // A blank end date means the booking finishes on its start day.
   function storedEndDate(input, weekCommencing, day, schedule, blockType) {
     if (schedule && schedule !== 'production') return '';
-    if (blockType === 'cip') return '';
+    if (blockType === 'cip' || blockType === 'custom') return '';
     var start = blockDate(weekCommencing, day);
     var raw = input && typeof input.endDate === 'string' ? input.endDate.trim() : '';
     var parsed = parseISODate(raw);
@@ -475,11 +476,18 @@
   }
 
   function blockKind(value) {
-    return value === 'cip' ? 'cip' : 'booking';
+    if (value === 'cip' || value === 'custom') return value;
+    return 'booking';
+  }
+
+  function laneBlockType(value, schedule) {
+    var kind = blockKind(value);
+    if (kind !== 'booking' && schedule !== 'production') return '';
+    return kind;
   }
 
   function cleanLaneSpan(category, span, blockType) {
-    if (blockType !== 'cip') return 1;
+    if (blockType !== 'cip' && blockType !== 'custom') return 1;
     var index = -1;
     for (var i = 0; i < CATEGORIES.length; i++) {
       if (CATEGORIES[i].id === category) index = i;
@@ -491,8 +499,14 @@
     return count;
   }
 
+  function cipKind(value) {
+    var text = cleanLine(value, 40);
+    return text === 'Acid Wash' || text === 'Caustic' ? text : '';
+  }
+
   function displayText(block) {
-    if (block.blockType === 'cip') return 'CIP';
+    if (block.blockType === 'cip') return block.freeText ? block.freeText + ' CIP' : 'CIP';
+    if (block.blockType === 'custom') return block.freeText || 'Custom';
     if (block.schedule === 'appointments') return block.freeText || '';
     var detail = block.schedule === 'blending' ? '' : block.packingFormat;
     var structured = block.customer || block.product || block.liquidCode ||
@@ -525,7 +539,7 @@
       laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
       endDate: block.endDate || '',
       text: displayText(block),
-      backgroundColour: blockKind(block.blockType) === 'cip' ? CIP_COLOUR : block.backgroundColour,
+      backgroundColour: block.blockType === 'cip' ? CIP_COLOUR : (block.blockType === 'custom' ? CUSTOM_COLOUR : block.backgroundColour),
       version: block.version || 0
     };
   }
@@ -538,19 +552,20 @@
     var start = clockToOffset(item.startTime, false);
     var end = clockToOffset(item.endTime, true);
     var week = canonicalWeek(item.weekCommencing) || fallbackWeek || mondayISO(new Date());
-    var blockType = item.blockType === 'cip' && schedule === 'production' ? 'cip' : 'booking';
+    var blockType = laneBlockType(item.blockType, schedule);
+    if (!blockType) return null;
     var endDate = storedEndDate(item, week, item.day, schedule, blockType);
     if (!offsetsFit(start, end, endDate)) return null;
     var id = String(item.id || '');
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(id) || seen[id]) id = newId();
     seen[id] = true;
-    var cip = blockType === 'cip';
-    var customer = schedule === 'appointments' || cip ? '' : (cleanLine(item.customer, 500) || cleanLine(item.companyName, 500));
-    var product = schedule === 'appointments' || cip ? '' : (cleanLine(item.product, 500) || cleanLine(item.productName, 500));
-    var liquidCode = schedule === 'appointments' || cip ? '' : cleanLine(item.liquidCode, 80);
-    var packingFormat = schedule === 'production' && !cip ? cleanLine(item.packingFormat, 200) : '';
-    var freeText = schedule === 'production' || cip ? '' : cleanLine(item.freeText, 2000);
-    var volume = schedule === 'appointments' || cip ? null : storedVolume(item.volume);
+    var special = blockType === 'cip' || blockType === 'custom';
+    var customer = schedule === 'appointments' || special ? '' : (cleanLine(item.customer, 500) || cleanLine(item.companyName, 500));
+    var product = schedule === 'appointments' || special ? '' : (cleanLine(item.product, 500) || cleanLine(item.productName, 500));
+    var liquidCode = schedule === 'appointments' || special ? '' : cleanLine(item.liquidCode, 80);
+    var packingFormat = schedule === 'production' && !special ? cleanLine(item.packingFormat, 200) : '';
+    var freeText = blockType === 'custom' ? cleanLine(item.freeText, 2000) : (blockType === 'cip' ? cipKind(item.freeText) : (schedule === 'production' || special ? '' : cleanLine(item.freeText, 2000)));
+    var volume = schedule === 'appointments' || special ? null : storedVolume(item.volume);
     var structured = customer || product || liquidCode || packingFormat || freeText || volume != null;
     var legacyText = '';
     if (schedule !== 'appointments' && !structured) {
@@ -570,12 +585,12 @@
       packingFormat: packingFormat,
       freeText: freeText,
       volume: volume,
-      legacyText: cip ? '' : legacyText,
+      legacyText: special ? '' : legacyText,
       schedule: schedule,
       blockType: blockType,
       laneSpan: cleanLaneSpan(item.category, item.laneSpan, blockType),
       endDate: endDate,
-      backgroundColour: cip ? CIP_COLOUR : normaliseColour(item.backgroundColour),
+      backgroundColour: blockType === 'cip' ? CIP_COLOUR : (blockType === 'custom' ? CUSTOM_COLOUR : normaliseColour(item.backgroundColour)),
       version: Number(item.version) || 0
     };
   }
@@ -716,8 +731,9 @@
     var schedule = scheduleKind(input.schedule);
     var allowed = categoriesFor(schedule);
     if (!dayIds[input.day] || !allowed[input.category]) return null;
-    var blockType = input.blockType === 'cip' && schedule === 'production' ? 'cip' : 'booking';
-    var cip = blockType === 'cip';
+    var blockType = laneBlockType(input.blockType, schedule);
+    if (!blockType) return null;
+    var special = blockType === 'cip' || blockType === 'custom';
     var week = canonicalWeek(input.weekCommencing) || state.weekCommencing;
     var endDate = storedEndDate(input, week, input.day, schedule, blockType);
     if (!offsetsFit(input.startOffset, input.endOffset, endDate)) return null;
@@ -728,17 +744,17 @@
       category: input.category,
       startTime: offsetToClock(input.startOffset),
       endTime: offsetToClock(input.endOffset),
-      customer: schedule === 'appointments' || cip ? '' : cleanLine(input.customer, 500),
-      product: schedule === 'appointments' || cip ? '' : cleanLine(input.product, 500),
-      liquidCode: schedule === 'appointments' || cip ? '' : cleanLine(input.liquidCode, 80),
-      packingFormat: schedule === 'production' && !cip ? cleanLine(input.packingFormat, 200) : '',
-      freeText: schedule === 'production' || cip ? '' : cleanLine(input.freeText, 2000),
-      volume: schedule === 'appointments' || cip ? null : storedVolume(input.volume),
+      customer: schedule === 'appointments' || special ? '' : cleanLine(input.customer, 500),
+      product: schedule === 'appointments' || special ? '' : cleanLine(input.product, 500),
+      liquidCode: schedule === 'appointments' || special ? '' : cleanLine(input.liquidCode, 80),
+      packingFormat: schedule === 'production' && !special ? cleanLine(input.packingFormat, 200) : '',
+      freeText: blockType === 'custom' ? cleanLine(input.freeText, 2000) : (blockType === 'cip' ? cipKind(input.freeText) : (schedule === 'production' || special ? '' : cleanLine(input.freeText, 2000))),
+      volume: schedule === 'appointments' || special ? null : storedVolume(input.volume),
       legacyText: '',
-      backgroundColour: cip ? CIP_COLOUR : normaliseColour(input.backgroundColour),
+      backgroundColour: blockType === 'cip' ? CIP_COLOUR : (blockType === 'custom' ? CUSTOM_COLOUR : normaliseColour(input.backgroundColour)),
       schedule: schedule,
       blockType: blockType,
-      laneSpan: cleanLaneSpan(input.category, cip ? input.laneSpan : 1, blockType),
+      laneSpan: cleanLaneSpan(input.category, special ? input.laneSpan : 1, blockType),
       endDate: endDate,
       version: 0
     };
@@ -758,18 +774,21 @@
     if (patch.packingFormat !== undefined && block.schedule === 'production') block.packingFormat = cleanLine(patch.packingFormat, 200);
     if (patch.freeText !== undefined && block.schedule !== 'production') block.freeText = cleanLine(patch.freeText, 2000);
     if (patch.volume !== undefined && block.schedule !== 'appointments') block.volume = storedVolume(patch.volume);
-    if (block.schedule === 'appointments' || block.blockType === 'cip') {
+    if (block.schedule === 'appointments' || block.blockType === 'cip' || block.blockType === 'custom') {
       block.customer = '';
       block.product = '';
       block.liquidCode = '';
       block.packingFormat = '';
-      block.freeText = '';
+      if (block.blockType !== 'custom' && block.blockType !== 'cip') block.freeText = '';
       block.volume = null;
       block.legacyText = '';
     }
+    if (patch.freeText !== undefined && block.blockType === 'custom') block.freeText = cleanLine(patch.freeText, 2000);
+    if (patch.freeText !== undefined && block.blockType === 'cip') block.freeText = cipKind(patch.freeText);
     if (patch.legacyText !== undefined && block.schedule !== 'appointments') block.legacyText = String(patch.legacyText).slice(0, 2000);
     if (patch.backgroundColour !== undefined) block.backgroundColour = normaliseColour(patch.backgroundColour);
     if (block.blockType === 'cip') block.backgroundColour = CIP_COLOUR;
+    if (block.blockType === 'custom') block.backgroundColour = CUSTOM_COLOUR;
     if (patch.day !== undefined && dayIds[patch.day]) block.day = patch.day;
     var allowedCategory = categoriesFor(block.schedule);
     if (patch.category !== undefined && allowedCategory[patch.category]) block.category = patch.category;
@@ -848,7 +867,7 @@
         freeText: block.freeText || '',
         volume: block.volume,
         legacyText: block.legacyText,
-        backgroundColour: blockKind(block.blockType) === 'cip' ? CIP_COLOUR : block.backgroundColour,
+        backgroundColour: block.blockType === 'cip' ? CIP_COLOUR : (block.blockType === 'custom' ? CUSTOM_COLOUR : block.backgroundColour),
         schedule: scheduleKind(block.schedule),
         blockType: blockKind(block.blockType),
         laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
@@ -1483,6 +1502,8 @@
     cleanLaneSpan: cleanLaneSpan,
     DEFAULT_COLOUR: DEFAULT_COLOUR,
     CIP_COLOUR: CIP_COLOUR,
+    cipKind: cipKind,
+    CUSTOM_COLOUR: CUSTOM_COLOUR,
     DAYS: DAYS,
     CATEGORIES: CATEGORIES,
     BLENDING_CATEGORIES: BLENDING_CATEGORIES,

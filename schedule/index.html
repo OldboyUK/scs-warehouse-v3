@@ -117,7 +117,7 @@
           <p class="sch-field-error" id="editorVolumeError" hidden></p>
         </div>
       </div>
-      <label class="sch-question sch-free" for="editorFree">Notes (Optional)
+      <label class="sch-question sch-free" for="editorFree"><span id="editorFreeLabel">Notes (Optional)</span>
         <textarea id="editorFree" rows="3" maxlength="2000"></textarea>
       </label>
       <label class="sch-question sch-details" for="editorDetails">Appointment details
@@ -131,6 +131,10 @@
           <select id="editorEnd"></select>
         </label>
       </div>
+      <label class="sch-recur-toggle sch-custom-day" id="editorAllDayWrap" for="editorAllDay" hidden>
+        <input id="editorAllDay" type="checkbox" />
+        Entire day (05:00 to 20:00)
+      </label>
       <p class="sch-duration" id="editorDuration"></p>
       <div class="sch-recur" id="editorSpan" hidden>
         <label class="sch-recur-toggle" for="editorSpanOn">
@@ -171,6 +175,7 @@
 
   <div id="scheduleMenu" class="sch-context" role="menu" hidden>
     <button type="button" id="scheduleMenuCip" role="menuitem">Add CIP</button>
+    <button type="button" id="scheduleMenuCustom" role="menuitem">Add Custom</button>
   </div>
 
   <div class="sch-modal sch-recur-review" id="recurConfirm" hidden>
@@ -194,6 +199,36 @@
     </div>
   </div>
 
+  <div class="sch-modal" id="customChoice" hidden>
+    <div class="sch-modal-card" role="dialog" aria-modal="true" aria-labelledby="customChoiceTitle">
+      <h2 id="customChoiceTitle">Add Custom</h2>
+      <p class="sch-editor-lane" id="customChoiceLane"></p>
+      <label class="sch-question" for="customChoiceText">Please enter custom text
+        <input id="customChoiceText" type="text" maxlength="2000" />
+      </label>
+      <div class="sch-custom-when">
+        <div class="sch-times">
+          <label for="customChoiceStart">Start
+            <select id="customChoiceStart"></select>
+          </label>
+          <label for="customChoiceEnd">End
+            <select id="customChoiceEnd"></select>
+          </label>
+        </div>
+        <label class="sch-recur-toggle sch-custom-all-day" for="customChoiceAllDay">
+          <input id="customChoiceAllDay" type="checkbox" />
+          Entire day (05:00 to 20:00)
+        </label>
+      </div>
+      <p id="customChoiceError" class="sch-form-error" hidden></p>
+      <div class="sch-editor-actions">
+        <button type="button" class="btn btn-secondary" id="customChoiceCancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="customChoiceLine">Selected Line Only</button>
+        <button type="button" class="btn btn-success" id="customChoiceAll">All production lines</button>
+      </div>
+    </div>
+  </div>
+
   <div class="sch-modal" id="cipChoice" hidden>
     <div class="sch-modal-card" role="dialog" aria-modal="true" aria-labelledby="cipChoiceTitle">
       <h2 id="cipChoiceTitle">Add CIP</h2>
@@ -203,6 +238,19 @@
         <button type="button" class="btn btn-secondary" id="cipChoiceCancel">Cancel</button>
         <button type="button" class="btn btn-secondary" id="scheduleMenuLine">Selected Line Only</button>
         <button type="button" class="btn btn-success" id="scheduleMenuAll">All production lines</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sch-modal" id="cipType" hidden>
+    <div class="sch-modal-card" role="dialog" aria-modal="true" aria-labelledby="cipTypeTitle">
+      <h2 id="cipTypeTitle">Add CIP</h2>
+      <p class="sch-editor-lane" id="cipTypeLane"></p>
+      <p class="sch-cip-choice-question">Please choose the CIP type.</p>
+      <div class="sch-editor-actions">
+        <button type="button" class="btn btn-secondary" id="cipTypeCancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="cipTypeAcid">Acid Wash</button>
+        <button type="button" class="btn btn-secondary" id="cipTypeCaustic">Caustic</button>
       </div>
     </div>
   </div>

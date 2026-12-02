@@ -58,8 +58,12 @@ function offsetsOk(startTime, endTime, endDate) {
     end - start >= 60;
 }
 
+function knownBlockType(value) {
+  return value === 'cip' || value === 'custom' ? value : 'booking';
+}
+
 function cleanEndDate(booking, kind, blockType) {
-  if (kind !== 'production' || blockType === 'cip') return '';
+  if (kind !== 'production' || blockType === 'cip' || blockType === 'custom') return '';
   const raw = String(booking.endDate || '').trim();
   if (!raw) return '';
   const start = schedule.blockDate(booking.weekCommencing, booking.day);
@@ -92,8 +96,8 @@ function mapBooking(row) {
     backgroundColour: row.background_colour,
     schedule: scheduleName(row.schedule_kind),
     freeText: row.free_text || '',
-    blockType: row.block_type === 'cip' ? 'cip' : 'booking',
-    laneSpan: schedule.cleanLaneSpan(row.category, row.lane_span, row.block_type === 'cip' ? 'cip' : 'booking'),
+    blockType: knownBlockType(row.block_type),
+    laneSpan: schedule.cleanLaneSpan(row.category, row.lane_span, knownBlockType(row.block_type)),
     endDate: row.end_date || '',
     version: Number(row.version) || 0,
     updatedBy: row.updated_by || ''
@@ -132,12 +136,14 @@ function checkedBooking(input) {
   const allowed = kind === 'blending' ? BLENDING : (kind === 'appointments' ? APPOINTMENTS : CATEGORIES);
   if (!DAYS[booking.day] || !allowed[booking.category]) return { error: 'The day or category is not valid.' };
   const colour = String(booking.backgroundColour || '').toLowerCase();
-  const blockType = booking.blockType === 'cip' ? 'cip' : 'booking';
+  const blockType = knownBlockType(booking.blockType);
   const endDate = cleanEndDate(booking, kind, blockType);
   if (endDate === null) return { error: 'The production end date is not valid.' };
   if (!offsetsOk(booking.startTime, booking.endTime, endDate)) return { error: 'The start and finish times are not valid.' };
-  if (blockType === 'cip' && kind !== 'production') return { error: 'CIP blocks belong on the production schedule.' };
-  if (blockType !== 'cip' && !COLOURS[colour]) return { error: 'The status colour is not valid.' };
+  if (blockType !== 'booking' && kind !== 'production') {
+    return { error: blockType === 'custom' ? 'Custom blocks belong on the production schedule.' : 'CIP blocks belong on the production schedule.' };
+  }
+  if (blockType === 'booking' && !COLOURS[colour]) return { error: 'The status colour is not valid.' };
   let volume = null;
   if (kind !== 'appointments' && booking.volume != null && booking.volume !== '') {
     volume = Number(booking.volume);
@@ -148,7 +154,7 @@ function checkedBooking(input) {
   }
   const details = kind === 'production' ? '' : clean(booking.freeText, 2000);
   if (kind === 'appointments' && !details) return { error: 'The appointment details are missing.' };
-  const cip = blockType === 'cip';
+  const special = blockType === 'cip' || blockType === 'custom';
   return {
     booking: {
       id: id,
@@ -157,15 +163,15 @@ function checkedBooking(input) {
       category: booking.category,
       startTime: booking.startTime,
       endTime: booking.endTime,
-      customer: kind === 'appointments' || cip ? '' : clean(booking.customer, 500),
-      product: kind === 'appointments' || cip ? '' : clean(booking.product, 500),
-      liquidCode: kind === 'appointments' || cip ? '' : clean(booking.liquidCode, 80),
-      packingFormat: kind === 'production' && !cip ? clean(booking.packingFormat, 200) : '',
-      volume: kind === 'appointments' || cip ? null : volume,
-      legacyText: kind === 'appointments' || cip ? '' : clean(booking.legacyText, 2000),
-      backgroundColour: blockType === 'cip' ? schedule.CIP_COLOUR : colour,
+      customer: kind === 'appointments' || special ? '' : clean(booking.customer, 500),
+      product: kind === 'appointments' || special ? '' : clean(booking.product, 500),
+      liquidCode: kind === 'appointments' || special ? '' : clean(booking.liquidCode, 80),
+      packingFormat: kind === 'production' && !special ? clean(booking.packingFormat, 200) : '',
+      volume: kind === 'appointments' || special ? null : volume,
+      legacyText: kind === 'appointments' || special ? '' : clean(booking.legacyText, 2000),
+      backgroundColour: blockType === 'cip' ? schedule.CIP_COLOUR : (blockType === 'custom' ? schedule.CUSTOM_COLOUR : colour),
       schedule: kind,
-      freeText: cip ? '' : details,
+      freeText: blockType === 'custom' ? clean(booking.freeText, 2000) : (blockType === 'cip' ? schedule.cipKind(booking.freeText) : (special ? '' : details)),
       blockType: blockType,
       laneSpan: schedule.cleanLaneSpan(booking.category, booking.laneSpan, blockType),
       endDate: endDate
@@ -579,7 +585,7 @@ async function readWeek(db, week) {
   const bookings = await db.pool.query(
     `SELECT ${BOOKING_RETURN} FROM schedule_bookings
      WHERE week_commencing = $1::date AND schedule_kind = 'production'
-       AND block_type <> 'cip'
+       AND block_type = 'booking'
      ORDER BY day, category, start_time, id`,
     [week]
   );
@@ -612,7 +618,7 @@ async function readAll(db) {
   const bookings = await db.pool.query(
     `SELECT ${BOOKING_RETURN} FROM schedule_bookings
      WHERE schedule_kind = 'production'
-       AND block_type <> 'cip'
+       AND block_type = 'booking'
      ORDER BY week_commencing, day, category, start_time, id`
   );
   const notes = await db.pool.query(
