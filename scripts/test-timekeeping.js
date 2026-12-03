@@ -95,21 +95,53 @@ const auth = loadAppsScript('Auth.js', {
   SpreadsheetApp: {
     openById: function () {
       authOpens++;
-      return {
-        getSheetByName: function () {
-          return {
-            getLastRow: function () { return 3; },
-            getRange: function (a1) {
-              const text = String(a1);
+      const authRows = [
+        ['FIRST NAME', 'LAST NAME', 'STAFF ID', 'PIN Hash', 'ACTIVE', 'TEMP PIN'],
+        ['Alex', 'A', 'Alex', '$2a$12$hash1', 'TRUE', ''],
+        ['Blair', 'B', 'Blair', '$2a$12$hash2', 'TRUE', ''],
+        ['Jody', 'Ranni', 'Jody R', '$2a$12$emp', 'TRUE', ''],
+        ['Zoe', 'Ibbotson', 'Zoe I', '$2a$12$zoe', 'FALSE', '']
+      ];
+      const rfidRows = [
+        ['FIRST NAME', 'LAST NAME', 'STAFF ID', 'RFID TOKEN'],
+        ['Jody', 'Ranni', 'Jody R', 'SCS-A9B686AA6BD9C636B1C872A8FE2CB438'],
+        ['Zoe', 'Ibbotson', 'Zoe I', 'scs-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'],
+        ['Missing', 'Person', 'Missing P', 'SCS-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC'],
+        ['Jody', 'Copy', 'Jody R', 'SCS-DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD'],
+        ['Other', 'Copy', 'Other P', 'SCS-DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD']
+      ];
+      function sheetFor(rows) {
+        return {
+          getLastRow: function () { return rows.length; },
+          getLastColumn: function () { return rows[0].length; },
+          getRange: function (row, col, numRows) {
+            if (typeof row === 'string') {
+              const text = row;
               if (text.indexOf('C') === 0) {
-                return { getDisplayValues: function () { return [['Alex'], ['Blair']]; } };
+                return { getDisplayValues: function () { return rows.slice(1).map(function (line) { return [line[2]]; }); } };
               }
               if (text.indexOf('D') === 0) {
-                return { getDisplayValues: function () { return [['$2a$12$hash1'], ['$2a$12$hash2']]; } };
+                return { getDisplayValues: function () { return rows.slice(1).map(function (line) { return [line[3]]; }); } };
               }
               return { getDisplayValues: function () { return []; } };
             }
-          };
+            const values = [];
+            for (let r = 0; r < numRows; r++) {
+              const source = rows[row - 1 + r] || [];
+              const width = arguments[3] || source.length;
+              const line = [];
+              for (let c = 0; c < width; c++) line.push(source[col - 1 + c] || '');
+              values.push(line);
+            }
+            return { getDisplayValues: function () { return values; } };
+          }
+        };
+      }
+      return {
+        getSheetByName: function (name) {
+          if (name === 'SCS AUTH [RFID]') return sheetFor(rfidRows);
+          if (name === 'SCS AUTH' || name === 'SCS Auth') return sheetFor(authRows);
+          return null;
         }
       };
     }
@@ -132,6 +164,31 @@ function authPost(fields) {
   assertEqual(authOpens, opens + 1, 'normal login still opens the auth spreadsheet');
   assertEqual(compares[seen].hash, '$2a$12$hash1', 'normal login compares the SCS AUTH hash');
   assert(JSON.stringify(response.result).indexOf('$2') === -1, 'normal login response contains no hash');
+})();
+
+(function nfcLookupUsesThePrivateSheet() {
+  const token = 'SCS-A9B686AA6BD9C636B1C872A8FE2CB438';
+  const ok = authPost({ action: 'timekeeping_verify_nfc', nfcToken: token });
+  assertEqual(ok.result.result, 'success', 'a matching NFC token returns the staff ID');
+  assertEqual(ok.result.username, 'Jody R', 'the staff ID comes from the RFID sheet');
+  assertEqual(ok.fetched, false, 'NFC lookup does not read the published employee CSV');
+  assert(JSON.stringify(ok.result).indexOf(token) === -1, 'the token is not returned to the browser');
+
+  const wrapped = authPost({ action: 'timekeeping_verify_nfc', nfcToken: 'tag ' + token.toLowerCase() + ' end' });
+  assertEqual(wrapped.result.username, 'Jody R', 'the SCS token is accepted in any letter case');
+
+  const inactive = authPost({ action: 'timekeeping_verify_nfc', nfcToken: 'SCS-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' });
+  assertEqual(inactive.result.reason, 'inactive', 'an inactive employee is rejected');
+  assert(JSON.stringify(inactive.result).indexOf('SCS-') === -1, 'an inactive result does not contain the token');
+
+  const missing = authPost({ action: 'timekeeping_verify_nfc', nfcToken: 'SCS-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC' });
+  assertEqual(missing.result.reason, 'unknown', 'a token with no auth row is rejected');
+
+  const duplicate = authPost({ action: 'timekeeping_verify_nfc', nfcToken: 'SCS-DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD' });
+  assertEqual(duplicate.result.reason, 'duplicate', 'a token used by two employees is rejected');
+
+  const serial = authPost({ action: 'timekeeping_verify_nfc', nfcToken: '04A12B3C' });
+  assertEqual(serial.result.reason, 'unknown', 'a chip serial number is not an employee token');
 })();
 
 (function adminCredentials() {
@@ -282,8 +339,7 @@ function clock(fields) {
   return scriptResult(hr.doPost({
     parameter: Object.assign({
       token: 'J4PAN88',
-      action: 'timekeeping_clock',
-      method: 'NFC'
+      action: 'timekeeping_clock'
     }, fields)
   }));
 }
@@ -331,6 +387,11 @@ function clock(fields) {
   clock({ username: 'Jody R', clockAction: 'Clock Out', comments: 'Done' });
   assertEqual(hrSheet.writes[3].values[0][2], 'Clock Out', 'clock out label is stored');
   assertEqual(hrSheet.cell(2, 1).value, 'Existing Person', 'earlier rows survive four further writes');
+
+  clock({ username: 'Jody R', clockAction: 'Clock In', comments: '', method: 'NFC' });
+  assertEqual(hrSheet.appends[0][4], 'NFC', 'an accepted NFC save is marked NFC');
+  clock({ username: 'Jody R', clockAction: 'Start break', comments: '', method: 'spoof' });
+  assertEqual(hrSheet.appends[1][4], 'Pin', 'an unknown method is stored as Pin');
 
   const before = hrSheet.writes.length;
   const rejected = clock({ username: 'Jody R', clockAction: 'Delete everything', comments: '' });
@@ -484,9 +545,23 @@ async function handlerFlow() {
         res.end(JSON.stringify(ok ? { result: 'success', username: 'Jody R' } : { result: 'failure' }));
         return;
       }
+      if (action === 'timekeeping_verify_nfc') {
+        const token = params.get('nfcToken');
+        if (token === 'SCS-A9B686AA6BD9C636B1C872A8FE2CB438') {
+          res.end(JSON.stringify({ result: 'success', username: 'Jody R' }));
+          return;
+        }
+        if (token === 'SCS-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB') {
+          res.end(JSON.stringify({ result: 'failure', reason: 'inactive' }));
+          return;
+        }
+        res.end(JSON.stringify({ result: 'failure', reason: 'unknown' }));
+        return;
+      }
       if (action === 'timekeeping_clock') {
         assert(body.indexOf('11223344') === -1, 'the PIN is not sent to the spreadsheet script');
-        assert(params.get('method') == null, 'the client cannot choose the method');
+        assert(body.indexOf('SCS-') === -1, 'the NFC token is not sent to the time sheet');
+        assert(params.get('method') === 'Pin' || params.get('method') === 'NFC', 'the server chooses Pin or NFC');
         res.end(JSON.stringify({
           result: 'success',
           username: params.get('username'),
@@ -591,8 +666,43 @@ async function handlerFlow() {
   assertEqual(new URLSearchParams(clockCalls[0].body).get('clockAction'), 'Clock In', 'the clock action is passed through');
   clockCalls.forEach(function (call) {
     assert(call.body.indexOf('11223344') === -1, 'saved requests do not contain the PIN');
-    assert(new URLSearchParams(call.body).get('method') == null, 'method is not taken from the browser');
+    assertEqual(new URLSearchParams(call.body).get('method'), 'Pin', 'a PIN save is marked Pin even if the browser says NFC');
   });
+
+  const nfcToken = 'SCS-A9B686AA6BD9C636B1C872A8FE2CB438';
+  const nfcSaved = await submit.handler(handlerEvent('POST', JSON.stringify({
+    username: 'Jody R',
+    token: nfcToken,
+    action: 'Start break',
+    comment: 'NFC note'
+  }), stationCookie));
+  const nfcBody = JSON.parse(nfcSaved.body);
+  assertEqual(nfcBody.result, 'success', 'an NFC tag can save a clocking record');
+  assertEqual(nfcBody.action, 'Start break', 'NFC uses the same clocking actions');
+  const nfcCall = calls.filter(function (call) { return call.action === 'timekeeping_clock'; }).pop();
+  assertEqual(new URLSearchParams(nfcCall.body).get('method'), 'NFC', 'an NFC save is marked NFC');
+  assertEqual(new URLSearchParams(nfcCall.body).get('comments'), 'NFC note', 'an NFC save keeps the comment');
+  assert(nfcCall.body.indexOf(nfcToken) === -1, 'the time sheet request does not contain the token');
+  const nfcAdmin = session.verifySession(cookieToken(nfcSaved));
+  assertEqual(nfcAdmin.username, 'Time Keeper', 'NFC clocking leaves the administrator signed in');
+  assertEqual(nfcAdmin.role, 'timekeeping', 'NFC clocking does not replace the station session');
+
+  const inactive = await submit.handler(handlerEvent('POST', JSON.stringify({
+    username: 'Zoe I',
+    token: 'SCS-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    action: 'Clock Out',
+    comment: ''
+  }), stationCookie));
+  assert(JSON.parse(inactive.body).message.indexOf('inactive') !== -1, 'an inactive NFC employee cannot clock');
+  assertEqual(calls.filter(function (call) { return call.action === 'timekeeping_clock'; }).length, 5, 'an inactive tag does not write a row');
+
+  const unknown = await submit.handler(handlerEvent('POST', JSON.stringify({
+    token: 'SCS-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+    action: 'Clock In',
+    comment: ''
+  }), stationCookie));
+  assert(JSON.parse(unknown.body).message.indexOf('Unrecognised NFC tag') === 0, 'an unknown tag is refused');
+  assertEqual(calls.filter(function (call) { return call.action === 'timekeeping_clock'; }).length, 5, 'an unknown tag does not write a row');
 
   await new Promise(function (resolve) { server.close(resolve); });
 }

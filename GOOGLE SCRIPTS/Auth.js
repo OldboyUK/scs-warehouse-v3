@@ -4,6 +4,7 @@
 const API_TOKEN = 'J4PAN88';
 const SSID_AUTH = '1nB5_vSJUes7myggQLUBnBWpARbR31-5EMhdOY69MjfQ';
 const SHEET_SCS_AUTH = 'SCS AUTH';
+const SHEET_SCS_AUTH_RFID = 'SCS AUTH [RFID]';
 const COL_USER_NAME = 3; // C
 const COL_PIN_HASH = 4; // D
 const COL_PIN = 6;      // F
@@ -30,6 +31,7 @@ function doPost(e) {
     if (action === 'timekeeping_admin_login') return handleTimekeepingAdminLogin(p);
     if (action === 'timekeeping_employees') return handleTimekeepingEmployees();
     if (action === 'timekeeping_verify_employee') return handleTimekeepingVerifyEmployee(p);
+    if (action === 'timekeeping_verify_nfc') return handleTimekeepingVerifyNfc(p);
 
     return json({ result: 'error', message: 'Unknown action: ' + action });
   } catch (err) {
@@ -320,6 +322,103 @@ function handleTimekeepingVerifyEmployee(p) {
   } catch (err) {
     return json({ result: 'failure' });
   }
+}
+
+/**
+ * Matches one NDEF token on the private RFID sheet, then checks that the
+ * staff ID exists on SCS AUTH and is active. The token list is never returned.
+ */
+function handleTimekeepingVerifyNfc(p) {
+  var token = normaliseNfcToken_(p && p.nfcToken);
+  if (!token) return json({ result: 'failure', reason: 'unknown' });
+
+  var rfidSheet;
+  var authSheet;
+  try {
+    var ss = SpreadsheetApp.openById(SSID_AUTH);
+    rfidSheet = ss.getSheetByName(SHEET_SCS_AUTH_RFID);
+    authSheet = ss.getSheetByName(SHEET_SCS_AUTH) || ss.getSheetByName('SCS Auth');
+  } catch (err) {
+    return json({ result: 'error', message: 'The NFC list could not be loaded.' });
+  }
+  if (!rfidSheet || !authSheet) {
+    return json({ result: 'error', message: 'The NFC list could not be loaded.' });
+  }
+
+  var staffId = findRfidStaffId_(rfidSheet, token);
+  if (!staffId) return json({ result: 'failure', reason: 'unknown' });
+  if (staffId === 'duplicate') {
+    return json({ result: 'failure', reason: 'duplicate' });
+  }
+
+  var active = authStaffIsActive_(authSheet, staffId);
+  if (active === 'inactive') return json({ result: 'failure', reason: 'inactive' });
+  if (active !== true) return json({ result: 'failure', reason: 'unknown' });
+  return json({ result: 'success', username: staffId });
+}
+
+/** @private */
+function normaliseNfcToken_(value) {
+  var match = String(value || '').toUpperCase().match(/SCS-[0-9A-F]{32}/);
+  return match ? match[0] : '';
+}
+
+/** @private */
+function nfcTokensMatch_(left, right) {
+  if (!left || !right || left.length !== right.length) return false;
+  var mismatch = 0;
+  for (var i = 0; i < left.length; i++) mismatch |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return mismatch === 0;
+}
+
+/** @private */
+function headerIndex_(headers, name, fallback) {
+  var wanted = String(name || '').toUpperCase();
+  for (var i = 0; i < headers.length; i++) {
+    if (String(headers[i] || '').trim().toUpperCase() === wanted) return i;
+  }
+  return fallback;
+}
+
+/** @private */
+function sheetRows_(sheet) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var lastCol = Math.max(sheet.getLastColumn(), 4);
+  return sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+}
+
+/** @private */
+function findRfidStaffId_(sheet, token) {
+  var rows = sheetRows_(sheet);
+  if (!rows.length) return '';
+  var staffCol = headerIndex_(rows[0], 'STAFF ID', 2);
+  var tokenCol = headerIndex_(rows[0], 'RFID TOKEN', 3);
+  var found = '';
+  for (var i = 1; i < rows.length; i++) {
+    var row = rows[i] || [];
+    var stored = normaliseNfcToken_(row[tokenCol]);
+    if (!nfcTokensMatch_(stored, token)) continue;
+    if (found) return 'duplicate';
+    found = cleanStaffName_(row[staffCol]);
+  }
+  return found;
+}
+
+/** @private */
+function authStaffIsActive_(sheet, staffId) {
+  var rows = sheetRows_(sheet);
+  if (!rows.length) return '';
+  var staffCol = headerIndex_(rows[0], 'STAFF ID', 2);
+  var activeCol = headerIndex_(rows[0], 'ACTIVE', 4);
+  var wanted = String(staffId || '').toLowerCase();
+  for (var i = 1; i < rows.length; i++) {
+    var row = rows[i] || [];
+    var name = cleanStaffName_(row[staffCol]);
+    if (!name || name.toLowerCase() !== wanted) continue;
+    return String(row[activeCol] || '').trim().toUpperCase() === 'TRUE' ? true : 'inactive';
+  }
+  return '';
 }
 
 /** @private */

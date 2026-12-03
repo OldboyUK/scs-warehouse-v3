@@ -57,11 +57,16 @@
         <button type="button" class="module-card" id="signInPin">
           <span class="module-name">Sign in with PIN</span>
         </button>
-        <button type="button" class="module-card tk-nfc" id="signInNfc" disabled aria-disabled="true">
+        <button type="button" class="module-card" id="signInNfc">
           <span class="module-name">Sign in with NFC</span>
-          <span class="tk-soon">Coming soon</span>
         </button>
       </div>
+    </section>
+
+    <section data-view="nfc" class="hidden" aria-label="NFC sign in">
+      <h2 class="tk-question" id="nfcInstruction">Hold your NFC tag against the reader</h2>
+      <p class="tk-nfc-status" id="nfcStatus" role="status" aria-live="polite">Starting the reader…</p>
+      <button type="button" class="btn btn-secondary btn-block tk-action" id="nfcCancel">Cancel</button>
     </section>
 
     <section data-view="employee" class="hidden" aria-label="Employee sign in">

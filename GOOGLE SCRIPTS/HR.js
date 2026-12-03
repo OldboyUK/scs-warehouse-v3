@@ -167,6 +167,7 @@ function handleHourlySubmit(p) {
  * Appends one Time Records row. Columns A–E only. Column F is never written,
  * cleared, or overwritten. Existing rows are left in place.
  * A Employee username, B Date and time, C Clock action, D Comments, E Method.
+ * Method is Pin unless this save was accepted from an NFC tag.
  */
 function handleTimekeepingClock(p) {
   var username = String(p.username || '').trim();
@@ -200,7 +201,8 @@ function handleTimekeepingClock(p) {
 
     var tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
     var recordedAt = Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm:ss');
-    var rowValues = [username, recordedAt, clockAction, comments, 'Pin'];
+    var method = String(p.method || '').trim() === 'NFC' ? 'NFC' : 'Pin';
+    var rowValues = [username, recordedAt, clockAction, comments, method];
     var nextRow = findNextTimeRecordRow_(sheet);
 
     if (nextRow) {

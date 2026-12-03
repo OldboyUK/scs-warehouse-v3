@@ -67,8 +67,10 @@ Time Keeping
 - Employee sign-in reads the published sheet gid 559712901 (column C staff ID, column D bcrypt PIN hash, column E ACTIVE).
 - Both checks read those published sheets in the Netlify functions and compare the PIN with the same bcrypt.js library used by Auth.js. Hashes are not returned to the browser. Redeploying Auth.js is not required for Time Keeping sign-in.
 - Clocking rows are appended to spreadsheet 1cA-BHIu3cOora4XfDZuRlwXyRc-x7troiI7arnmM04Q, worksheet "Time Records" (gid 369448332), through the existing HR web app.
-- Columns written: A username, B script/spreadsheet date and time, C clock action, D comment, E "Pin". Column F is never written.
-- Redeploy Auth.js after copying the latest file. The script now fetches published CSVs, so accept the external-request permission when Google asks.
+- Columns written: A username, B script/spreadsheet date and time, C clock action, D comment, E method. PIN writes Pin. NFC writes NFC. Column F is never written.
+- NFC tags are read from the private worksheet SCS AUTH [RFID] in the auth spreadsheet. Column C is the staff ID and column D is the RFID token. The token list is not published.
+- An NFC match is then checked on SCS AUTH. The staff ID must exist in column C and ACTIVE in column E must be TRUE.
+- Redeploy Auth.js after copying the latest file. The script now fetches published CSVs and reads the private RFID sheet, so accept the spreadsheet permission when Google asks.
 - Redeploy HR.js after copying the latest file. No new Netlify environment variable is required.
 - The Time Keeping administrator session does not expire while the station is in use and is not replaced when an employee enters a PIN.
 

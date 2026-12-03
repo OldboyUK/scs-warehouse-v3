@@ -68,6 +68,37 @@ function safeName(value) {
   return name;
 }
 
+function nfcToken(value) {
+  const match = String(value || '').toUpperCase().match(/SCS-[0-9A-F]{32}/);
+  return match ? match[0] : '';
+}
+
+function nfcFailureMessage(parsed) {
+  if (parsed && parsed.reason === 'inactive') {
+    return 'This employee is inactive. Please see a supervisor or sign in with your PIN.';
+  }
+  if (parsed && parsed.reason === 'duplicate') {
+    return 'This NFC tag matches more than one employee. Please sign in with your PIN.';
+  }
+  if (parsed && parsed.result === 'error') {
+    return publicMessage(parsed.message, 'The NFC tag could not be checked. Please try again.');
+  }
+  return 'Unrecognised NFC tag. Please try again or sign in with your PIN.';
+}
+
+async function verifyNfcToken(token) {
+  const authURL = getAuthScriptUrl();
+  if (!authURL) return { result: 'error', message: missingAuthUrlMessage() };
+  const text = await postScript(authURL, { action: 'timekeeping_verify_nfc', nfcToken: token });
+  if (scriptMissing(text)) {
+    return {
+      result: 'error',
+      message: 'The auth script needs to be updated and redeployed before NFC clocking can be used.'
+    };
+  }
+  return parseScript(text) || { result: 'error', message: 'The NFC tag could not be checked. Please try again.' };
+}
+
 function publicMessage(message, fallback) {
   const text = String(message || '').replace(/\s+/g, ' ').trim();
   if (!text || text.indexOf('$2') !== -1 || text.length > 240) return fallback;
@@ -83,6 +114,9 @@ module.exports = {
   scriptMissing: scriptMissing,
   parseScript: parseScript,
   safeName: safeName,
+  nfcToken: nfcToken,
+  nfcFailureMessage: nfcFailureMessage,
+  verifyNfcToken: verifyNfcToken,
   publicMessage: publicMessage,
   getAuthScriptUrl: getAuthScriptUrl,
   getHrScriptUrl: getHrScriptUrl,

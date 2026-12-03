@@ -93,27 +93,11 @@
   gap: 14px;
 }
 
-.tk-nfc {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.tk-nfc:hover,
-.tk-nfc:active {
-  transform: none;
-  border-color: var(--border);
-  background: var(--card);
-}
-
-.tk-soon {
-  position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.tk-nfc-status {
+  margin: 0 0 22px;
+  text-align: center;
+  font-size: 1.05rem;
+  line-height: 1.45;
   color: var(--muted);
 }
 
@@ -172,16 +156,6 @@
     grid-template-columns: 1fr;
   }
 
-  .tk-soon {
-    position: static;
-    transform: none;
-    display: block;
-    margin-top: 4px;
-  }
-
-  .tk-nfc .module-name {
-    padding: 0 12px;
-  }
 }
 
 @media (max-height: 720px) {
