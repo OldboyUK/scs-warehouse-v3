@@ -304,33 +304,13 @@
     return weeks;
   }
 
-  // The run suffix keeps the previous production-week numbering. It is not
-  // the ISO week shown in the schedule navigation.
-  function runWeekOneMonday(year) {
-    return parseISODate(mondayISO(new Date(year, 0, 1)));
-  }
-
+  // Last digit of the ISO week-year, then the ISO week number.
+  // Week 01 of 2027 is 701. Week 53 of 2026 is 653.
   function runSuffixFor(iso) {
     var monday = parseISODate(canonicalWeek(iso) || iso);
     if (!monday) return '';
-    var calendarYear = monday.getFullYear();
-    var startThis = runWeekOneMonday(calendarYear);
-    var startNext = runWeekOneMonday(calendarYear + 1);
-    var productionYear;
-    var start;
-    if (monday.getTime() >= startNext.getTime()) {
-      productionYear = calendarYear + 1;
-      start = startNext;
-    } else if (monday.getTime() >= startThis.getTime()) {
-      productionYear = calendarYear;
-      start = startThis;
-    } else {
-      productionYear = calendarYear - 1;
-      start = runWeekOneMonday(calendarYear - 1);
-    }
-    var diff = Math.round((monday.getTime() - start.getTime()) / 86400000);
-    var week = Math.floor(diff / 7) + 1;
-    return String(productionYear).slice(-1) + (week < 10 ? '0' : '') + week;
+    var parts = isoWeekParts(monday);
+    return String(parts.year).slice(-1) + (parts.week < 10 ? '0' : '') + parts.week;
   }
 
   function blankState() {

@@ -403,10 +403,12 @@ assert.strictEqual(yearEnd.weekCommencing, '2026-12-28');
 assert.strictEqual(nextYear.year, 2027);
 assert.strictEqual(nextYear.week, 1);
 assert.strictEqual(nextYear.weekCommencing, '2027-01-04');
-assert.strictEqual(yearEnd.suffix, '701');
-assert.strictEqual(nextYear.suffix, '702');
-assert.strictEqual(scheduleData.runSuffixFor('2026-12-28'), '701');
-assert.strictEqual(scheduleData.runSuffixFor('2027-01-04'), '702');
+assert.strictEqual(yearEnd.suffix, '653');
+assert.strictEqual(nextYear.suffix, '701');
+assert.strictEqual(scheduleData.runSuffixFor('2026-12-28'), '653');
+assert.strictEqual(scheduleData.runSuffixFor('2027-01-04'), '701');
+assert.strictEqual(scheduleData.runSuffixFor('2025-12-29'), '601');
+assert.strictEqual(scheduleData.runSuffixFor('2026-01-05'), '602');
 assert.strictEqual(scheduleData.mondayISO(scheduleData.parseISODate('2027-01-06')), '2027-01-04');
 
 var singleSegments = scheduleData.blockSegments({
