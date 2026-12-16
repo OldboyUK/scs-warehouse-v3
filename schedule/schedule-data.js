@@ -169,10 +169,112 @@
     return end;
   }
 
+  // Two or more daily periods replace a continuous end date.
+  // An empty result means the booking still uses its single start and end.
+  // Null means the periods are not valid.
+  function storedPeriods(input, schedule, blockType) {
+    if (schedule && schedule !== 'production') return [];
+    if (blockType === 'cip' || blockType === 'custom') return [];
+    var raw = input && Array.isArray(input.periods) ? input.periods : [];
+    if (raw.length < 2) return [];
+    if (raw.length > 14) return null;
+    var seenDate = {};
+    var seenId = {};
+    var periods = [];
+    var i;
+    for (i = 0; i < raw.length; i++) {
+      var item = raw[i] || {};
+      var parsed = parseISODate(item.date || item.periodDate);
+      if (!parsed || !dayIdFor(dateISO(parsed))) return null;
+      var date = dateISO(parsed);
+      if (seenDate[date]) return null;
+      seenDate[date] = true;
+      var start = item.startOffset != null ? Number(item.startOffset) : clockToOffset(item.startTime, false);
+      var end = item.endOffset != null ? Number(item.endOffset) : clockToOffset(item.endTime, true);
+      if (!validOffsets(start, end)) return null;
+      var id = String(item.id || '');
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(id) || seenId[id]) id = newId();
+      seenId[id] = true;
+      periods.push({
+        id: id,
+        date: date,
+        startTime: offsetToClock(start),
+        endTime: offsetToClock(end)
+      });
+    }
+    periods.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+    var span = daysBetween(periods[0].date, periods[periods.length - 1].date);
+    if (span == null || span > 42) return null;
+    return periods;
+  }
+
+  function shiftPeriods(periods, days) {
+    var stored = storedPeriods({ periods: periods, schedule: 'production', blockType: 'booking' }, 'production', 'booking');
+    if (!stored || !stored.length || !Number.isInteger(days)) return [];
+    return stored.map(function (period) {
+      return {
+        id: newId(),
+        date: addDaysISO(period.date, days),
+        startTime: period.startTime,
+        endTime: period.endTime
+      };
+    });
+  }
+
+  function anchorFromPeriods(periods) {
+    var first = periods[0];
+    var date = parseISODate(first.date);
+    return {
+      weekCommencing: mondayISO(date),
+      day: dayIdFor(first.date),
+      startTime: first.startTime,
+      endTime: first.endTime,
+      startOffset: clockToOffset(first.startTime, false),
+      endOffset: clockToOffset(first.endTime, true)
+    };
+  }
+
+  function periodSignature(periods) {
+    return copyPeriods(periods).map(function (period) {
+      return [period.id, period.date, period.startTime, period.endTime].join('|');
+    }).join(';');
+  }
+
+  function copyPeriods(periods) {
+    return (periods || []).map(function (period) {
+      return {
+        id: period.id,
+        date: period.date,
+        startTime: period.startTime,
+        endTime: period.endTime
+      };
+    });
+  }
+
   function blockSegments(block) {
     if (!block) return [];
     var startOffset = block.startOffset != null ? block.startOffset : clockToOffset(block.startTime, false);
     var endOffset = block.endOffset != null ? block.endOffset : clockToOffset(block.endTime, true);
+    var periodList = Array.isArray(block.periods) ? block.periods : [];
+    if (periodList.length >= 2) {
+      var stored = storedPeriods(block, block.schedule, block.blockType);
+      if (stored && stored.length >= 2) {
+        return stored.map(function (period, index) {
+          var date = parseISODate(period.date);
+          return {
+            weekCommencing: mondayISO(date),
+            day: dayIdFor(period.date),
+            startOffset: clockToOffset(period.startTime, false),
+            endOffset: clockToOffset(period.endTime, true),
+            role: 'period',
+            periodId: period.id,
+            periodDate: period.date,
+            periodIndex: index,
+            periodCount: stored.length
+          };
+        });
+      }
+    }
     var startDate = blockDate(block.weekCommencing, block.day);
     var endDate = storedEndDate(block, block.weekCommencing, block.day, block.schedule, block.blockType);
     if (!startDate || startOffset == null || endOffset == null) return [];
@@ -221,9 +323,17 @@
     return weeks;
   }
 
-  function bookingNeedsNight(block) {
+  function bookingNeedsNight(block, week) {
     var segments = blockSegments(block);
+    if (block && block.periods && block.periods.length >= 2) {
+      for (var i = 0; i < segments.length; i++) {
+        if (week && segments[i].weekCommencing !== week) continue;
+        if (needsNight(segments[i].endOffset)) return true;
+      }
+      return false;
+    }
     if (segments.length !== 1 || segments[0].role !== 'only') return false;
+    if (week && segments[0].weekCommencing !== week) return false;
     return needsNight(segments[0].endOffset);
   }
 
@@ -531,6 +641,7 @@
       blockType: blockKind(block.blockType),
       laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
       endDate: block.endDate || '',
+      periods: copyPeriods(block.periods),
       text: displayText(block),
       backgroundColour: block.blockType === 'cip' ? CIP_COLOUR : (block.blockType === 'custom' ? CUSTOM_COLOUR : block.backgroundColour),
       version: block.version || 0
@@ -541,13 +652,23 @@
     if (!item || typeof item !== 'object') return null;
     var schedule = scheduleKind(item.schedule);
     var allowed = categoriesFor(schedule);
-    if (!dayIds[item.day] || !allowed[item.category]) return null;
+    var blockType = laneBlockType(item.blockType, schedule);
+    if (!blockType) return null;
+    var periods = storedPeriods(item, schedule, blockType);
+    if (periods === null) return null;
+    var day = item.day;
     var start = clockToOffset(item.startTime, false);
     var end = clockToOffset(item.endTime, true);
     var week = canonicalWeek(item.weekCommencing) || fallbackWeek || mondayISO(new Date());
-    var blockType = laneBlockType(item.blockType, schedule);
-    if (!blockType) return null;
-    var endDate = storedEndDate(item, week, item.day, schedule, blockType);
+    if (periods.length >= 2) {
+      var anchor = anchorFromPeriods(periods);
+      day = anchor.day;
+      week = anchor.weekCommencing;
+      start = anchor.startOffset;
+      end = anchor.endOffset;
+    }
+    if (!dayIds[day] || !allowed[item.category]) return null;
+    var endDate = periods.length >= 2 ? '' : storedEndDate(item, week, day, schedule, blockType);
     if (!offsetsFit(start, end, endDate)) return null;
     var id = String(item.id || '');
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(id) || seen[id]) id = newId();
@@ -568,7 +689,7 @@
     return {
       id: id,
       weekCommencing: week,
-      day: item.day,
+      day: day,
       category: item.category,
       startTime: offsetToClock(start),
       endTime: offsetToClock(end),
@@ -583,6 +704,7 @@
       blockType: blockType,
       laneSpan: cleanLaneSpan(item.category, item.laneSpan, blockType),
       endDate: endDate,
+      periods: periods,
       backgroundColour: blockType === 'cip' ? CIP_COLOUR : (blockType === 'custom' ? CUSTOM_COLOUR : normaliseColour(item.backgroundColour)),
       version: Number(item.version) || 0
     };
@@ -723,20 +845,32 @@
     input = input || {};
     var schedule = scheduleKind(input.schedule);
     var allowed = categoriesFor(schedule);
-    if (!dayIds[input.day] || !allowed[input.category]) return null;
     var blockType = laneBlockType(input.blockType, schedule);
     if (!blockType) return null;
-    var special = blockType === 'cip' || blockType === 'custom';
+    var periods = storedPeriods(input, schedule, blockType);
+    if (periods === null) return null;
+    var day = input.day;
     var week = canonicalWeek(input.weekCommencing) || state.weekCommencing;
-    var endDate = storedEndDate(input, week, input.day, schedule, blockType);
-    if (!offsetsFit(input.startOffset, input.endOffset, endDate)) return null;
+    var startOffset = input.startOffset;
+    var endOffset = input.endOffset;
+    if (periods.length >= 2) {
+      var anchor = anchorFromPeriods(periods);
+      day = anchor.day;
+      week = anchor.weekCommencing;
+      startOffset = anchor.startOffset;
+      endOffset = anchor.endOffset;
+    }
+    if (!dayIds[day] || !allowed[input.category]) return null;
+    var special = blockType === 'cip' || blockType === 'custom';
+    var endDate = periods.length >= 2 ? '' : storedEndDate(input, week, day, schedule, blockType);
+    if (!offsetsFit(startOffset, endOffset, endDate)) return null;
     var block = {
       id: newId(),
       weekCommencing: week,
-      day: input.day,
+      day: day,
       category: input.category,
-      startTime: offsetToClock(input.startOffset),
-      endTime: offsetToClock(input.endOffset),
+      startTime: offsetToClock(startOffset),
+      endTime: offsetToClock(endOffset),
       customer: schedule === 'appointments' || special ? '' : cleanLine(input.customer, 500),
       product: schedule === 'appointments' || special ? '' : cleanLine(input.product, 500),
       liquidCode: schedule === 'appointments' || special ? '' : cleanLine(input.liquidCode, 80),
@@ -749,6 +883,7 @@
       blockType: blockType,
       laneSpan: cleanLaneSpan(input.category, special ? input.laneSpan : 1, blockType),
       endDate: endDate,
+      periods: periods,
       version: 0
     };
     state.blocks.push(block);
@@ -792,9 +927,36 @@
         block.blockType
       );
     }
-    if (patch.weekCommencing !== undefined) {
+    if (patch.weekCommencing !== undefined && !(block.periods && block.periods.length >= 2 && patch.periods === undefined)) {
       var monday = canonicalWeek(patch.weekCommencing);
       if (monday) block.weekCommencing = monday;
+    }
+    if (patch.periods !== undefined) {
+      var nextPeriods = storedPeriods({
+        periods: patch.periods,
+        schedule: block.schedule,
+        blockType: block.blockType
+      }, block.schedule, block.blockType);
+      if (nextPeriods === null) return present(block);
+      block.periods = nextPeriods;
+      if (nextPeriods.length >= 2) {
+        var periodAnchor = anchorFromPeriods(nextPeriods);
+        block.weekCommencing = periodAnchor.weekCommencing;
+        block.day = periodAnchor.day;
+        block.startTime = periodAnchor.startTime;
+        block.endTime = periodAnchor.endTime;
+        block.endDate = '';
+        return present(block);
+      }
+    }
+    if (block.periods && block.periods.length >= 2) {
+      var keptAnchor = anchorFromPeriods(block.periods);
+      block.weekCommencing = keptAnchor.weekCommencing;
+      block.day = keptAnchor.day;
+      block.startTime = keptAnchor.startTime;
+      block.endTime = keptAnchor.endTime;
+      block.endDate = '';
+      return present(block);
     }
     if (patch.startOffset !== undefined || patch.endOffset !== undefined || patch.endDate !== undefined ||
         patch.day !== undefined || patch.weekCommencing !== undefined) {
@@ -884,6 +1046,7 @@
         blockType: blockKind(block.blockType),
         laneSpan: cleanLaneSpan(block.category, block.laneSpan, block.blockType),
         endDate: block.endDate || '',
+        periods: copyPeriods(block.periods),
         version: block.version || 0
       };
     });
@@ -1225,6 +1388,7 @@
       left.legacyText === right.legacyText && left.backgroundColour === right.backgroundColour &&
       blockKind(left.blockType) === blockKind(right.blockType) &&
       (left.endDate || '') === (right.endDate || '') &&
+      periodSignature(left.periods) === periodSignature(right.periods) &&
       cleanLaneSpan(left.category, left.laneSpan, left.blockType) === cleanLaneSpan(right.category, right.laneSpan, right.blockType);
   }
 
@@ -1536,6 +1700,9 @@
     daysBetween: daysBetween,
     dayIdFor: dayIdFor,
     blockSegments: blockSegments,
+    storedPeriods: storedPeriods,
+    shiftPeriods: shiftPeriods,
+    newId: newId,
     blockWeeks: blockWeeks,
     bookingNeedsNight: bookingNeedsNight,
     recurrenceDates: recurrenceDates,

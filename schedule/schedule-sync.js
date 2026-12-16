@@ -27,7 +27,13 @@
       }
       if (!same(left[field], right[field])) return true;
     }
-    return false;
+    return periodSignature(left.periods) !== periodSignature(right.periods);
+  }
+
+  function periodSignature(periods) {
+    return (periods || []).map(function (period) {
+      return [period.id, period.date, period.startTime, period.endTime].join('|');
+    }).join(';');
   }
 
   function byId(list) {
@@ -186,7 +192,15 @@
       schedule: block.schedule === 'blending' || block.schedule === 'appointments' ? block.schedule : 'production',
       blockType: laneBlock ? (custom ? 'custom' : 'cip') : 'booking',
       laneSpan: laneBlock ? Math.max(1, Math.round(Number(block.laneSpan) || 1)) : 1,
-      endDate: laneBlock || block.schedule === 'blending' || block.schedule === 'appointments' ? '' : (block.endDate || '')
+      endDate: laneBlock || block.schedule === 'blending' || block.schedule === 'appointments' ? '' : (block.endDate || ''),
+      periods: laneBlock || block.schedule === 'blending' || block.schedule === 'appointments' ? [] : (block.periods || []).map(function (period) {
+        return {
+          id: period.id,
+          date: period.date,
+          startTime: period.startTime,
+          endTime: period.endTime
+        };
+      })
     };
   }
 

@@ -513,6 +513,70 @@ assert.strictEqual(core.checkedBooking(block({
 })).booking.endDate, '2026-11-10');
 assert.strictEqual(core.checkedBooking(block()).booking.endDate, '');
 
+var gapped = scheduleData.blockSegments({
+  weekCommencing: '2026-12-07', day: 'monday', startOffset: 60, endOffset: 180,
+  schedule: 'production', blockType: 'booking',
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-07', startTime: '06:00', endTime: '08:00' },
+    { id: 'period-wed-1', date: '2026-12-09', startTime: '09:00', endTime: '12:00' }
+  ]
+});
+assert.deepStrictEqual(gapped.map(function (segment) { return segment.periodDate + ':' + segment.day; }), [
+  '2026-12-07:monday', '2026-12-09:wednesday'
+]);
+assert.strictEqual(gapped[0].role, 'period');
+assert.strictEqual(gapped[1].startOffset, 240);
+assert.strictEqual(scheduleData.storedPeriods({
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-07', startTime: '08:00', endTime: '06:00' },
+    { id: 'period-tue-1', date: '2026-12-08', startTime: '06:00', endTime: '08:00' }
+  ]
+}, 'production', 'booking'), null);
+assert.strictEqual(scheduleData.storedPeriods({
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-07', startTime: '06:00', endTime: '08:00' },
+    { id: 'period-mon-2', date: '2026-12-07', startTime: '10:00', endTime: '12:00' }
+  ]
+}, 'production', 'booking'), null);
+assert.strictEqual(scheduleData.storedPeriods({
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-06', startTime: '06:00', endTime: '08:00' },
+    { id: 'period-mon-2', date: '2026-12-07', startTime: '06:00', endTime: '08:00' }
+  ]
+}, 'production', 'booking'), null);
+var shifted = scheduleData.shiftPeriods([
+  { id: 'period-mon-1', date: '2026-12-07', startTime: '06:00', endTime: '08:00' },
+  { id: 'period-wed-1', date: '2026-12-09', startTime: '09:00', endTime: '12:00' }
+], 14);
+assert.deepStrictEqual(shifted.map(function (period) { return period.date + ' ' + period.startTime; }), [
+  '2026-12-21 06:00', '2026-12-23 09:00'
+]);
+assert.notStrictEqual(shifted[0].id, 'period-mon-1');
+var periodBooking = core.checkedBooking(block({
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-07', startTime: '06:00', endTime: '08:00' },
+    { id: 'period-fri-1', date: '2026-12-11', startTime: '13:00', endTime: '16:00' }
+  ]
+}));
+assert.strictEqual(periodBooking.booking.endDate, '');
+assert.strictEqual(periodBooking.booking.day, 'monday');
+assert.strictEqual(periodBooking.booking.weekCommencing, '2026-12-07');
+assert.strictEqual(periodBooking.booking.periods.length, 2);
+assert.strictEqual(periodBooking.booking.periods[1].date, '2026-12-11');
+assert.ok(core.checkedBooking(block({
+  periods: [
+    { id: 'period-mon-1', date: '2026-12-07', startTime: '06:00', endTime: '08:00' },
+    { id: 'period-mon-2', date: '2026-12-07', startTime: '10:00', endTime: '12:00' }
+  ]
+})).error);
+var periodChange = sync.planChanges(
+  { blocks: [block()], dayNotes: {}, weeks: {} },
+  { blocks: [block({ periods: periodBooking.booking.periods })], dayNotes: {}, weeks: {} },
+  'block'
+);
+assert.strictEqual(periodChange.length, 1);
+assert.strictEqual(periodChange[0].booking.periods.length, 2);
+
 assert.strictEqual(core.SCHEDULE_SHEET_ID, '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s');
 assert.strictEqual(core.backupFailureMessage('', { message: 'Unauthorized' }), 'Unauthorized');
 assert.ok(core.backupFailureMessage('<html><title>Sign in - Google Accounts</title></html>').indexOf('sign-in') !== -1);

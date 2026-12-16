@@ -150,7 +150,11 @@
           Production will run across multiple days
         </label>
         <div class="sch-recur-fields" id="editorSpanFields" hidden>
-          <label class="sch-question" for="editorSpanEnd">Production end date
+          <label class="sch-question" id="editorSpanCountWrap" for="editorSpanCount">Across how many days will this production run?
+            <select id="editorSpanCount"></select>
+          </label>
+          <div id="editorSpanDays"></div>
+          <label class="sch-question" id="editorSpanEndWrap" for="editorSpanEnd">Production end date
             <input id="editorSpanEnd" type="date" />
           </label>
         </div>

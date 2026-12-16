@@ -15,7 +15,8 @@
 var SCHEDULE_SSID = '1r21tqgkXTFmSM4WlYPq9KFz31rfFHZYI5X9m-pXqk0s';
 
 var HEADERS = {
-  Bookings: ['id', 'week_commencing', 'day', 'category', 'start_time', 'end_time', 'customer', 'product', 'liquid_code', 'packing_format', 'volume', 'legacy_text', 'background_colour', 'version', 'updated_by'],
+  Bookings: ['id', 'week_commencing', 'day', 'category', 'start_time', 'end_time', 'customer', 'product', 'liquid_code', 'packing_format', 'volume', 'legacy_text', 'background_colour', 'version', 'updated_by', 'end_date'],
+  'Booking days': ['segment_id', 'booking_id', 'period_date', 'start_time', 'end_time', 'version'],
   'Day notes': ['date', 'week_commencing', 'important', 'absence', 'version', 'updated_by'],
   'Week settings': ['week_commencing', 'night_shift', 'saturday', 'version', 'updated_by'],
   'Backup log': ['at', 'scope', 'revision', 'written', 'skipped', 'message']
@@ -47,6 +48,7 @@ function writeWeek(week) {
     var counts = { written: 0, skipped: 0 };
     var weekKey = String(week.weekCommencing || '');
     writeBookings(week.bookings || [], counts, { week: weekKey });
+    writeBookingDays(week.bookings || [], counts, { week: weekKey });
     writeNotes(week.dayNotes || [], counts, { week: weekKey });
     writeWeeks(week.week && week.week.version ? [week.week] : [], counts, { week: weekKey });
     logBackup('week ' + weekKey, week.revision, counts, '');
@@ -58,6 +60,7 @@ function writeFull(schedule) {
   return LockService.getScriptLock().tryLock(25000) ? finishLock(function () {
     var counts = { written: 0, skipped: 0 };
     writeBookings(schedule.bookings || [], counts, { full: true });
+    writeBookingDays(schedule.bookings || [], counts, { full: true });
     writeNotes(schedule.dayNotes || [], counts, { full: true });
     writeWeeks(keptWeeks(schedule.weeks || []), counts, { full: true });
     logBackup('full', schedule.revision, counts, '');
@@ -81,10 +84,68 @@ function writeBookings(rows, counts, scope) {
       row.id, row.weekCommencing, row.day, row.category, row.startTime, row.endTime,
       row.customer, row.product, row.liquidCode, row.packingFormat,
       row.volume == null ? '' : row.volume, row.legacyText, row.backgroundColour,
-      row.version, row.updatedBy
+      row.version, row.updatedBy, row.endDate || ''
     ], row.version, counts);
   });
   dropMissing(sheet, 'id', 'week_commencing', keysOf(rows, 'id'), scope, counts);
+}
+
+function writeBookingDays(bookings, counts, scope) {
+  var sheet = sheetFor('Booking days');
+  var index = columnIndex(sheet, 'segment_id');
+  var keep = {};
+  (bookings || []).forEach(function (booking) {
+    (booking.periods || []).forEach(function (period) {
+      if (!period || !period.id) return;
+      keep[String(period.id)] = true;
+      writeRow(sheet, index, String(period.id), [
+        period.id, booking.id, period.date, period.startTime, period.endTime, booking.version
+      ], booking.version, counts);
+    });
+  });
+  dropPeriodRows(sheet, keep, scope, counts);
+}
+
+function dropPeriodRows(sheet, keep, scope, counts) {
+  if (!scope) return;
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var idCol = 1;
+  var dateCol = 1;
+  for (var h = 0; h < headers.length; h++) {
+    if (String(headers[h]) === 'segment_id') idCol = h + 1;
+    if (String(headers[h]) === 'period_date') dateCol = h + 1;
+  }
+  var width = Math.max(idCol, dateCol);
+  var values = sheet.getRange(2, 1, last - 1, width).getValues();
+  var weekEnd = scope.week ? addIsoDays(scope.week, 7) : '';
+  for (var i = values.length - 1; i >= 0; i--) {
+    var key = String(values[i][idCol - 1] || '');
+    if (!key || keep[key]) continue;
+    if (scope.week) {
+      var iso = isoDay(values[i][dateCol - 1]);
+      if (!iso || iso < scope.week || iso >= weekEnd) continue;
+    }
+    sheet.deleteRow(i + 2);
+    counts.written += 1;
+  }
+}
+
+function isoDay(value) {
+  if (Object.prototype.toString.call(value) === '[object Date]' && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/London', 'yyyy-MM-dd');
+  }
+  var text = String(value || '');
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : '';
+}
+
+function addIsoDays(iso, days) {
+  var parts = String(iso || '').split('-');
+  if (parts.length < 3) return '';
+  var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  date.setUTCDate(date.getUTCDate() + days);
+  return Utilities.formatDate(date, 'UTC', 'yyyy-MM-dd');
 }
 
 function writeNotes(rows, counts, scope) {
@@ -188,11 +249,22 @@ function columnIndex(sheet, keyName) {
 function sheetFor(name) {
   var book = SpreadsheetApp.openById(SCHEDULE_SSID);
   var sheet = book.getSheetByName(name);
+  var headers = HEADERS[name] || [];
   if (!sheet) {
     sheet = book.insertSheet(name);
-    sheet.appendRow(HEADERS[name]);
+    sheet.appendRow(headers);
     sheet.setFrozenRows(1);
+    return sheet;
   }
+  if (!headers.length || sheet.getLastColumn() < 1) return sheet;
+  var current = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (cell) {
+    return String(cell || '');
+  });
+  var missing = [];
+  headers.forEach(function (header) {
+    if (current.indexOf(header) === -1) missing.push(header);
+  });
+  if (missing.length) sheet.getRange(1, current.length + 1, 1, missing.length).setValues([missing]);
   return sheet;
 }
 

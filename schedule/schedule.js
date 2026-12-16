@@ -60,6 +60,13 @@
   var editorSpanOn = document.getElementById('editorSpanOn');
   var editorSpanFields = document.getElementById('editorSpanFields');
   var editorSpanEnd = document.getElementById('editorSpanEnd');
+  var editorSpanCount = document.getElementById('editorSpanCount');
+  var editorSpanCountWrap = document.getElementById('editorSpanCountWrap');
+  var editorSpanDays = document.getElementById('editorSpanDays');
+  var editorSpanEndWrap = document.getElementById('editorSpanEndWrap');
+  var editorTimes = document.querySelector('#blockEditor .sch-times');
+  var editorSpanLegacy = false;
+  var spanDayState = [];
   var recurConfirm = document.getElementById('recurConfirm');
   var recurConfirmTitle = document.getElementById('recurConfirmTitle');
   var recurConfirmIntro = document.getElementById('recurConfirmIntro');
@@ -226,6 +233,21 @@
     node.dataset.start = String(start);
     node.dataset.end = String(end);
     node.dataset.role = role;
+    var periodLabel = node.querySelector('.prod-period');
+    if (segment && segment.periodId) {
+      node.dataset.periodId = segment.periodId;
+      if (!periodLabel) {
+        periodLabel = document.createElement('p');
+        periodLabel.className = 'prod-period';
+        var textNode = node.querySelector('.prod-text');
+        if (textNode) node.insertBefore(periodLabel, textNode);
+        else node.appendChild(periodLabel);
+      }
+      periodLabel.textContent = 'Day ' + (segment.periodIndex + 1) + ' of ' + segment.periodCount;
+    } else if (periodLabel) {
+      periodLabel.remove();
+      if (node.dataset.periodId) delete node.dataset.periodId;
+    }
     node.classList.toggle('is-multiday', role !== 'only');
     node.classList.toggle('is-span-first', role === 'first');
     node.classList.toggle('is-span-middle', role === 'middle');
@@ -883,6 +905,12 @@
   }
 
   function refreshDuration(block) {
+    if (spanPeriodsOpen() && spanDayState.length >= 2) {
+      var first = spanDayState[0].date;
+      var last = spanDayState[spanDayState.length - 1].date;
+      editorDuration.textContent = spanDayState.length + ' days, ' + spokenDate(first) + ' to ' + spokenDate(last);
+      return;
+    }
     var endDate = chosenEndDate();
     if (endDate) {
       editorDuration.textContent = spokenDate(editorStartDate()) + ' ' + data.minutesToLabel(block.startOffset) +
@@ -928,12 +956,15 @@
       backgroundColour: block.backgroundColour,
       laneSpan: block.laneSpan || 1,
       endDate: block.endDate || '',
+      periods: (block.periods || []).map(function (period) {
+        return { id: period.id, date: period.date, startTime: period.startTime, endTime: period.endTime };
+      }),
       freeText: block.freeText || ''
     };
   }
 
   function placeBlock(block) {
-    if (!isLaneBlock(block) && (block.endDate || blockElements(block.id).length > 1)) {
+    if (!isLaneBlock(block) && (block.endDate || (block.periods && block.periods.length >= 2) || blockElements(block.id).length > 1)) {
       removeBlockNodes(block.id);
       var placed = attachBlock(block);
       markBlockChrome(block.id);
@@ -979,6 +1010,7 @@
       weekCommencing: editorSnapshot.weekCommencing,
       laneSpan: editorSnapshot.laneSpan,
       endDate: editorSnapshot.endDate || '',
+      periods: editorSnapshot.periods || [],
       freeText: editorSnapshot.freeText || ''
     });
     if (restored) {
@@ -1126,6 +1158,24 @@
       return;
     }
     var week = data.mondayISO(parsed);
+    if (spanPeriodsOpen()) {
+      var shiftProblem = shiftSpanDays(iso);
+      if (shiftProblem) {
+        showFormError(shiftProblem);
+        paintProductionDate(spanDayState.length ? spanDayState[0].date : rememberedProductionDate());
+        refreshSubmit();
+        return;
+      }
+      if (draft) {
+        draft.day = day;
+        draft.weekCommencing = week;
+        draft.periods = spanPayload();
+      }
+      commitSpanDays();
+      editorLane.textContent = weekHeading(week) + ' \u00b7 ' + dayLabel(day) + ' \u00b7 ' + categoryLabel(editorCategory);
+      paintProductionDate(iso);
+      return;
+    }
     if (draft) {
       draft.day = day;
       draft.weekCommencing = week;
@@ -1174,8 +1224,12 @@
     return view === 'production' && editorBlockType !== 'cip' && editorSpanOn.checked;
   }
 
+  function spanPeriodsOpen() {
+    return spanOpen() && !editorSpanLegacy;
+  }
+
   function chosenEndDate() {
-    if (!spanOpen()) return '';
+    if (!spanOpen() || spanPeriodsOpen()) return '';
     var start = editorStartDate();
     var end = editorSpanEnd.value;
     var parsed = data.parseISODate(end);
@@ -1184,7 +1238,229 @@
     return end;
   }
 
+  function spanPayload() {
+    return spanDayState.map(function (day) {
+      return {
+        id: day.id,
+        date: day.date,
+        startTime: data.offsetToClock(day.start),
+        endTime: data.offsetToClock(day.end)
+      };
+    });
+  }
+
+  function spanPeriodProblem() {
+    if (!spanPeriodsOpen()) return '';
+    if (spanDayState.length < 2) return 'Choose at least two production days.';
+    if (spanDayState.length > 14) return 'A production run can cover up to 14 working days.';
+    var seen = {};
+    var i;
+    for (i = 0; i < spanDayState.length; i++) {
+      var day = spanDayState[i];
+      if (!data.dayIdFor(day.date)) return 'Choose a Monday to Saturday production date.';
+      if (seen[day.date]) return 'Each production day needs its own date.';
+      seen[day.date] = true;
+      if (!(day.end > day.start)) return 'The end time must be later than the start time.';
+    }
+    var dates = spanDayState.map(function (day) { return day.date; }).sort();
+    if (data.daysBetween(dates[0], dates[dates.length - 1]) > 42) {
+      return 'Keep the production days within 42 days of the first day.';
+    }
+    return '';
+  }
+
+  function buildSpanDays(count, fromDate, start, end) {
+    var days = [];
+    var cursor = fromDate;
+    var guard = 0;
+    while (days.length < count && cursor && guard < 80) {
+      guard += 1;
+      if (data.dayIdFor(cursor)) {
+        days.push({ id: data.newId(), date: cursor, start: start, end: end });
+      }
+      cursor = data.addDaysISO(cursor, 1);
+    }
+    return days;
+  }
+
+  function paintSpanDays() {
+    if (!editorSpanDays) return;
+    editorSpanDays.textContent = '';
+    spanDayState.forEach(function (day, index) {
+      var section = document.createElement('section');
+      section.className = 'sch-span-day';
+      var title = document.createElement('h3');
+      title.textContent = 'Day ' + (index + 1);
+      section.appendChild(title);
+      var dateLabel = document.createElement('label');
+      dateLabel.textContent = 'Date';
+      var dateInput = document.createElement('input');
+      dateInput.type = 'date';
+      dateInput.value = day.date;
+      dateInput.addEventListener('change', function () {
+        if (filling) return;
+        if (index === 0) applyProductionDate(dateInput.value);
+        else setSpanDate(index, dateInput.value);
+      });
+      dateLabel.appendChild(dateInput);
+      section.appendChild(dateLabel);
+      section.appendChild(spanTimeControl('Start', day, index, 'start'));
+      section.appendChild(spanTimeControl('End', day, index, 'end'));
+      editorSpanDays.appendChild(section);
+    });
+  }
+
+  function spanTimeControl(label, day, index, edge) {
+    var field = document.createElement('label');
+    field.appendChild(document.createTextNode(label));
+    var select = document.createElement('select');
+    var selected = edge === 'start' ? day.start : day.end;
+    var from = edge === 'start' ? 0 : day.start + 60;
+    var to = edge === 'start' ? data.DAY_LENGTH - 60 : data.DAY_LENGTH;
+    for (var offset = from; offset <= to; offset += 60) {
+      var option = document.createElement('option');
+      option.value = String(offset);
+      option.textContent = edge === 'end' ? endOptionLabel(offset) : data.minutesToLabel(offset);
+      select.appendChild(option);
+    }
+    select.value = String(selected);
+    select.addEventListener('change', function () {
+      if (filling) return;
+      day[edge] = Number(select.value);
+      if (edge === 'start' && day.end <= day.start) day.end = Math.min(day.start + 60, data.DAY_LENGTH);
+      paintSpanDays();
+      commitSpanDays();
+    });
+    field.appendChild(select);
+    return field;
+  }
+
+  function setSpanDate(index, iso) {
+    var previous = spanDayState[index].date;
+    if (!data.dayIdFor(iso) || spanDayState.some(function (day, i) { return i !== index && day.date === iso; })) {
+      showFormError(data.dayIdFor(iso) ? 'Each production day needs its own date.' : 'Choose a Monday to Saturday production date.');
+      paintSpanDays();
+      return;
+    }
+    var dates = spanDayState.map(function (day, i) { return i === index ? iso : day.date; }).sort();
+    if (data.daysBetween(dates[0], dates[dates.length - 1]) > 42) {
+      showFormError('Keep the production days within 42 days of the first day.');
+      paintSpanDays();
+      return;
+    }
+    spanDayState[index].date = iso;
+    if (editorError.textContent === 'Each production day needs its own date.' ||
+        editorError.textContent === 'Choose a Monday to Saturday production date.' ||
+        editorError.textContent === 'Keep the production days within 42 days of the first day.') showFormError('');
+    paintSpanDays();
+    commitSpanDays();
+    if (spanDayState[index].date === previous) return;
+  }
+
+  function loadSpanEditor(block) {
+    editorSpanLegacy = false;
+    spanDayState = [];
+    editorSpanEnd.value = block && block.endDate ? block.endDate : '';
+    editorSpanOn.checked = false;
+    if (block && block.periods && block.periods.length >= 2) {
+      editorSpanOn.checked = true;
+      spanDayState = block.periods.map(function (period) {
+        return {
+          id: period.id,
+          date: period.date,
+          start: data.clockToOffset(period.startTime, false),
+          end: data.clockToOffset(period.endTime, true)
+        };
+      });
+    } else if (block && block.endDate) {
+      var segments = data.blockSegments(block);
+      if (segments.length >= 2 && segments.length <= 14) {
+        editorSpanOn.checked = true;
+        spanDayState = segments.map(function (segment) {
+          return {
+            id: data.newId(),
+            date: data.blockDate(segment.weekCommencing, segment.day),
+            start: segment.startOffset,
+            end: segment.endOffset
+          };
+        });
+      } else {
+        editorSpanLegacy = true;
+        editorSpanOn.checked = true;
+      }
+    }
+    if (editorSpanCount) editorSpanCount.value = String(Math.max(2, spanDayState.length || 2));
+  }
+
+  function resizeSpanDays(count) {
+    var start = spanDayState.length ? spanDayState[0].start : Number(editorStart.value);
+    var end = spanDayState.length ? spanDayState[0].end : Number(editorEnd.value);
+    if (!spanDayState.length) spanDayState = buildSpanDays(count, editorStartDate(), start, end);
+    else if (count > spanDayState.length) {
+      var more = buildSpanDays(count - spanDayState.length, data.addDaysISO(spanDayState[spanDayState.length - 1].date, 1), start, end);
+      spanDayState = spanDayState.concat(more);
+    } else spanDayState = spanDayState.slice(0, count);
+    if (editorSpanCount) editorSpanCount.value = String(spanDayState.length);
+    paintSpanDays();
+    commitSpanDays();
+  }
+
+  function shiftSpanDays(iso) {
+    if (!spanPeriodsOpen() || !spanDayState.length || spanDayState[0].date === iso) return '';
+    var shift = data.daysBetween(spanDayState[0].date, iso);
+    if (shift == null) return 'Choose a Monday to Saturday production date.';
+    var next = spanDayState.map(function (day) {
+      return {
+        id: day.id,
+        date: data.addDaysISO(day.date, shift),
+        start: day.start,
+        end: day.end
+      };
+    });
+    var seen = {};
+    for (var i = 0; i < next.length; i++) {
+      if (!data.dayIdFor(next[i].date) || seen[next[i].date]) return 'Choose a Monday to Saturday production date.';
+      seen[next[i].date] = true;
+    }
+    var dates = next.map(function (day) { return day.date; }).sort();
+    if (data.daysBetween(dates[0], dates[dates.length - 1]) > 42) return 'Keep the production days within 42 days of the first day.';
+    spanDayState = next;
+    paintSpanDays();
+    return '';
+  }
+
+  function commitSpanDays() {
+    if (filling || !spanPeriodsOpen()) return;
+    var problem = spanPeriodProblem();
+    if (problem) {
+      showFormError(problem);
+      refreshSubmit();
+      return;
+    }
+    var payload = spanPayload();
+    if (draft) draft.periods = payload;
+    if (editingId && editorMode === 'edit') {
+      var previous = data.getBlock(editingId);
+      var nights = previous ? data.blockWeeks(previous) : [];
+      var updated = data.updateBlock(editingId, { periods: payload });
+      if (updated) {
+        removeBlockNodes(updated.id);
+        attachBlock(updated);
+        markBlockChrome(updated.id);
+        data.blockWeeks(updated).forEach(function (week) {
+          if (nights.indexOf(week) === -1) nights.push(week);
+        });
+        nights.forEach(releaseNight);
+        paintConflicts();
+      }
+    }
+    var timing = draft || (editingId ? data.getBlock(editingId) : null);
+    if (timing) refreshDuration(timing);
+    refreshSubmit();
+  }
+
   function spanProblem() {
+    if (spanPeriodsOpen()) return spanPeriodProblem();
     if (!spanOpen()) return '';
     var start = editorStartDate();
     var end = editorSpanEnd.value;
@@ -1203,9 +1479,14 @@
     if (!show) {
       editorSpanOn.checked = false;
       editorSpanFields.hidden = true;
+      if (editorTimes) editorTimes.hidden = false;
       return;
     }
     editorSpanFields.hidden = !editorSpanOn.checked;
+    if (editorSpanCountWrap) editorSpanCountWrap.hidden = !editorSpanOn.checked || editorSpanLegacy;
+    if (editorSpanDays) editorSpanDays.hidden = !editorSpanOn.checked || editorSpanLegacy;
+    if (editorSpanEndWrap) editorSpanEndWrap.hidden = !editorSpanOn.checked || !editorSpanLegacy;
+    if (editorTimes) editorTimes.hidden = spanPeriodsOpen();
   }
 
   function refreshEndChoices(start, end) {
@@ -1488,10 +1769,22 @@
       endOffset: Number(editorEnd.value)
     };
     if (view === 'production') {
-      patch.endDate = chosenEndDate();
-      if (productionDateActive() && data.dayIdFor(editorDate.value)) {
-        patch.day = data.dayIdFor(editorDate.value);
-        patch.weekCommencing = data.mondayISO(data.parseISODate(editorDate.value));
+      if (spanPeriodsOpen()) {
+        patch.periods = spanPayload();
+        patch.endDate = '';
+        if (spanDayState.length) {
+          patch.day = data.dayIdFor(spanDayState[0].date);
+          patch.weekCommencing = data.mondayISO(data.parseISODate(spanDayState[0].date));
+          patch.startOffset = spanDayState[0].start;
+          patch.endOffset = spanDayState[0].end;
+        }
+      } else {
+        patch.endDate = chosenEndDate();
+        patch.periods = [];
+        if (productionDateActive() && data.dayIdFor(editorDate.value)) {
+          patch.day = data.dayIdFor(editorDate.value);
+          patch.weekCommencing = data.mondayISO(data.parseISODate(editorDate.value));
+        }
       }
     }
     return patch;
@@ -1535,13 +1828,26 @@
       volume: plan.volume,
       schedule: 'production'
     };
-    var spanDays = plan.endDate && plan.startDate ? data.daysBetween(plan.startDate, plan.endDate) : 0;
+    var spanDays = plan.endDate && plan.startDate && !(plan.periods && plan.periods.length >= 2)
+      ? data.daysBetween(plan.startDate, plan.endDate) : 0;
     var made = [];
     for (var i = 0; i < dates.length; i++) {
       var when = data.parseISODate(dates[i]);
+      var shifted = plan.periods && plan.periods.length >= 2
+        ? data.shiftPeriods(plan.periods, data.daysBetween(plan.startDate, dates[i]))
+        : [];
+      if (plan.periods && plan.periods.length >= 2 && shifted.length < 2) {
+        made.forEach(function (block) {
+          data.removeBlock(block.id);
+          removeBlockNodes(block.id);
+        });
+        showFormError('The recurring bookings could not be created.');
+        return null;
+      }
       var created = data.addBlock(Object.assign({}, template, {
         weekCommencing: data.mondayISO(when),
-        endDate: spanDays > 0 ? data.addDaysISO(dates[i], spanDays) : ''
+        endDate: shifted.length >= 2 ? '' : (spanDays > 0 ? data.addDaysISO(dates[i], spanDays) : ''),
+        periods: shifted
       }));
       if (!created) {
         made.forEach(function (block) {
@@ -1605,7 +1911,14 @@
     production.appendChild(recurRow('Production day', dayLabel(plan.day)));
     production.appendChild(recurRow('Start time', data.minutesToLabel(plan.startOffset)));
     production.appendChild(recurRow('End time', endOptionLabel(plan.endOffset)));
-    if (plan.endDate) {
+    if (plan.periods && plan.periods.length >= 2) {
+      plan.periods.forEach(function (period, index) {
+        production.appendChild(recurRow(
+          'Day ' + (index + 1),
+          spokenDate(period.date) + ', ' + period.startTime + ' to ' + period.endTime
+        ));
+      });
+    } else if (plan.endDate) {
       production.appendChild(recurRow('Production end date', spokenDate(plan.endDate)));
       var covered = data.daysBetween(plan.startDate, plan.endDate);
       production.appendChild(recurRow('Days covered', (covered + 1) + ' days, through ' + spokenDate(plan.endDate)));
@@ -1661,7 +1974,8 @@
       interval: Number(editorRecurEvery.value),
       until: editorRecurUntil.value,
       startDate: editorStartDate(),
-      endDate: chosenEndDate()
+      endDate: spanPeriodsOpen() ? '' : chosenEndDate(),
+      periods: spanPeriodsOpen() ? spanPayload() : []
     };
     recurPhase = 'review';
     recurConfirmTitle.textContent = 'Review recurring production bookings';
@@ -1786,7 +2100,8 @@
         volume: view === 'appointments' ? null : volume,
         schedule: view,
         weekCommencing: bookedWeek,
-        endDate: view === 'production' ? chosenEndDate() : ''
+        endDate: view === 'production' && !spanPeriodsOpen() ? chosenEndDate() : '',
+        periods: view === 'production' && spanPeriodsOpen() ? spanPayload() : []
       });
       if (!created) {
         showFormError(view === 'appointments' ? 'The appointment could not be created.' : (view === 'blending' ? 'The blending booking could not be created.' : 'The production block could not be created.'));
@@ -1858,8 +2173,7 @@
     editorCategory = block.category;
     draft = null;
     editorSnapshot = copyBlock(block);
-    editorSpanOn.checked = !!block.endDate;
-    editorSpanEnd.value = block.endDate || '';
+    loadSpanEditor(block);
     setEditorMode(mode);
     if (editorBlockType === 'cip') {
       editorTitle.textContent = 'CIP';
@@ -1873,6 +2187,7 @@
     }
     markBlockChrome(id);
     filling = true;
+    paintSpanDays();
     editorLane.textContent = weekHeading(block.weekCommencing) + ' · ' + dayLabel(block.day) + ' · ' + categoryLabel(block.category);
     fillForm(block.customer, block.product, block.packingFormat);
     editorFree.value = editorBlockType === 'custom' || view === 'blending' ? (block.freeText || '') : '';
@@ -1923,10 +2238,13 @@
     editorRecurOn.checked = false;
     editorRecurEvery.value = '';
     editorRecurUntil.value = '';
+    editorSpanLegacy = false;
+    spanDayState = [];
     editorSpanOn.checked = false;
     editorSpanEnd.value = '';
     setEditorMode('add');
     filling = true;
+    paintSpanDays();
     editorLane.textContent = weekHeading(draft.weekCommencing) + ' · ' + dayLabel(day) + ' · ' + categoryLabel(category);
     editorFree.value = '';
     editorDetails.value = '';
@@ -2090,6 +2408,78 @@
     else if (clientY < rect.top + 28) scroll.scrollTop -= 18;
   }
 
+  function movePeriod(clientX, clientY, delta) {
+    var block = data.getBlock(drag.id);
+    if (!block || !block.periods || block.periods.length < 2) return;
+    var periods = block.periods.map(function (period) {
+      return { id: period.id, date: period.date, startTime: period.startTime, endTime: period.endTime };
+    });
+    var period = null;
+    periods.forEach(function (item) { if (item.id === drag.periodId) period = item; });
+    if (!period) return;
+    var length = drag.endOffset - drag.startOffset;
+    var start = drag.startOffset;
+    var end = drag.endOffset;
+    var lane = null;
+    if (drag.kind === 'move') {
+      lane = laneUnderPoint(clientX, clientY);
+      if (lane && lane.dataset.category !== drag.category) lane = null;
+      clearDropTarget();
+      var otherWeek = lane && lane.dataset.week !== drag.week;
+      if (otherWeek) {
+        start = drag.startOffset;
+        end = drag.endOffset;
+      } else {
+        start = drag.startOffset + delta;
+        end = start + length;
+        if (start < 0) {
+          start = 0;
+          end = length;
+        }
+        if (end > data.DAY_LENGTH) {
+          end = data.DAY_LENGTH;
+          start = end - length;
+        }
+        var nightAlreadyOpen = drag.nightAtStart[drag.week] || data.isNightManual(drag.week, view);
+        if (!nightAlreadyOpen && end > data.NIGHT_AFTER) {
+          end = data.NIGHT_AFTER;
+          start = Math.max(0, end - length);
+        }
+      }
+      if (lane) {
+        var dropDate = data.blockDate(lane.dataset.week, lane.dataset.day);
+        var duplicate = periods.some(function (item) { return item.id !== period.id && item.date === dropDate; });
+        if (data.dayIdFor(dropDate) && !duplicate) period.date = dropDate;
+        lane.classList.add('is-drop-target');
+        drag.lane = lane;
+      }
+    } else if (drag.kind === 'start') {
+      start = clamp(drag.startOffset + delta, 0, drag.endOffset - 60);
+    } else if (drag.kind === 'end') {
+      end = clamp(drag.endOffset + delta, drag.startOffset + 60, data.DAY_LENGTH);
+    } else return;
+    period.startTime = data.offsetToClock(start);
+    period.endTime = data.offsetToClock(end);
+    var dates = periods.map(function (item) { return item.date; }).sort();
+    if (data.daysBetween(dates[0], dates[dates.length - 1]) > 42) return;
+    var previous = data.blockWeeks(block);
+    var updated = data.updateBlock(drag.id, { periods: periods });
+    if (!updated) return;
+    removeBlockNodes(updated.id);
+    attachBlock(updated);
+    markBlockChrome(updated.id);
+    var covered = data.blockWeeks(updated);
+    covered.forEach(function (week) {
+      if (drag.nightAtStart[week] === undefined) drag.nightAtStart[week] = othersNeedNight(week, drag.id);
+      if (drag.nightAtStart[week] || data.bookingNeedsNight(updated, week)) previewNight(week);
+      else applyNightWeek(week);
+    });
+    previous.forEach(function (week) {
+      if (covered.indexOf(week) === -1) restoreDragNight(week);
+    });
+    paintConflicts();
+  }
+
   function trackMove(clientX, clientY) {
     if (!drag) return;
     var dx = clientX - drag.x;
@@ -2120,6 +2510,10 @@
     var start = drag.startOffset;
     var end = drag.endOffset;
     var patch = {};
+    if (drag.periodId) {
+      movePeriod(clientX, clientY, delta);
+      return;
+    }
     if (drag.endDate && (drag.kind === 'move' || drag.kind === 'start' || drag.kind === 'end')) {
       var originDate = data.blockDate(drag.week, drag.day);
       if (drag.kind === 'move') {
@@ -2351,9 +2745,10 @@
         laneSpan: moving && moving.laneSpan ? moving.laneSpan : 1,
         startIndex: Math.max(0, categoryIndex(moving ? moving.category : lane.dataset.category)),
         grabOffset: 0,
-        startOffset: moving ? moving.startOffset : Number(blockNode.dataset.start),
-        endOffset: moving ? moving.endOffset : Number(blockNode.dataset.end),
-        endDate: moving && moving.endDate ? moving.endDate : '',
+        periodId: blockNode.dataset.periodId || '',
+        startOffset: blockNode.dataset.periodId ? Number(blockNode.dataset.start) : (moving ? moving.startOffset : Number(blockNode.dataset.start)),
+        endOffset: blockNode.dataset.periodId ? Number(blockNode.dataset.end) : (moving ? moving.endOffset : Number(blockNode.dataset.end)),
+        endDate: blockNode.dataset.periodId ? '' : (moving && moving.endDate ? moving.endDate : ''),
         grabDate: data.blockDate(lane.dataset.week, lane.dataset.day),
         nightAtStart: {},
         touchPending: event.pointerType === 'touch' && !handle
@@ -2436,7 +2831,7 @@
     for (var i = 0; i < blocks.length; i++) {
       if (ignoreId && blocks[i].id === ignoreId) continue;
       if ((blocks[i].schedule || 'production') !== view) continue;
-      if (!data.bookingNeedsNight(blocks[i])) continue;
+      if (!data.bookingNeedsNight(blocks[i], week)) continue;
       if (data.blockWeeks(blocks[i]).indexOf(week) !== -1) return true;
     }
     return false;
@@ -2967,12 +3362,45 @@
       recurOption.textContent = 'Every ' + every + (every === 1 ? ' week' : ' weeks');
       editorRecurEvery.appendChild(recurOption);
     }
+    if (editorSpanCount) {
+      editorSpanCount.innerHTML = '';
+      for (var days = 2; days <= 14; days++) {
+        var dayOption = document.createElement('option');
+        dayOption.value = String(days);
+        dayOption.textContent = days + ' days';
+        editorSpanCount.appendChild(dayOption);
+      }
+      editorSpanCount.addEventListener('change', function () {
+        if (filling || !spanPeriodsOpen()) return;
+        resizeSpanDays(Number(editorSpanCount.value));
+      });
+    }
     editorRecurOn.addEventListener('change', function () {
       syncRecur();
       refreshSubmit();
     });
     editorSpanOn.addEventListener('change', function () {
+      if (editorSpanOn.checked && !editorSpanLegacy) {
+        if (spanDayState.length < 2) resizeSpanDays(Number(editorSpanCount && editorSpanCount.value) || 2);
+        else {
+          paintSpanDays();
+          commitSpanDays();
+        }
+      } else if (!editorSpanOn.checked) {
+        editorSpanLegacy = false;
+        spanDayState = [];
+        if (draft) draft.periods = [];
+        if (editingId && editorMode === 'edit') {
+          var cleared = data.updateBlock(editingId, { periods: [] });
+          if (cleared) placeBlock(cleared);
+        }
+        paintSpanDays();
+      }
       syncSpan();
+      if (spanPeriodsOpen()) {
+        refreshSubmit();
+        return;
+      }
       var start = Number(editorStart.value);
       var end = Number(editorEnd.value);
       if (!chosenEndDate() && end <= start) end = Math.min(start + 60, data.DAY_LENGTH);

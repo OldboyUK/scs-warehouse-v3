@@ -126,20 +126,33 @@ function mapWeek(row) {
   };
 }
 
+function cleanPeriods(booking, kind, blockType) {
+  if (kind !== 'production' || blockType !== 'booking') return [];
+  if (!Array.isArray(booking.periods) || booking.periods.length < 2) return [];
+  return schedule.storedPeriods(booking, kind, blockType);
+}
+
 function checkedBooking(input) {
   const booking = input || {};
   const id = String(booking.id || '');
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return { error: 'The booking id is not valid.' };
-  const monday = requireWeek(booking.weekCommencing);
-  if (!monday) return { error: 'The production week is not valid.' };
   const kind = scheduleName(booking.schedule);
-  const allowed = kind === 'blending' ? BLENDING : (kind === 'appointments' ? APPOINTMENTS : CATEGORIES);
-  if (!DAYS[booking.day] || !allowed[booking.category]) return { error: 'The day or category is not valid.' };
-  const colour = String(booking.backgroundColour || '').toLowerCase();
   const blockType = knownBlockType(booking.blockType);
-  const endDate = cleanEndDate(booking, kind, blockType);
+  const periods = cleanPeriods(booking, kind, blockType);
+  if (periods === null) return { error: 'The daily production periods are not valid.' };
+  const usingPeriods = periods.length >= 2;
+  const first = usingPeriods ? schedule.parseISODate(periods[0].date) : null;
+  const monday = requireWeek(usingPeriods ? schedule.mondayISO(first) : booking.weekCommencing);
+  if (!monday) return { error: 'The production week is not valid.' };
+  const day = usingPeriods ? schedule.dayIdFor(periods[0].date) : booking.day;
+  const startTime = usingPeriods ? periods[0].startTime : booking.startTime;
+  const endTime = usingPeriods ? periods[0].endTime : booking.endTime;
+  const allowed = kind === 'blending' ? BLENDING : (kind === 'appointments' ? APPOINTMENTS : CATEGORIES);
+  if (!DAYS[day] || !allowed[booking.category]) return { error: 'The day or category is not valid.' };
+  const colour = String(booking.backgroundColour || '').toLowerCase();
+  const endDate = usingPeriods ? '' : cleanEndDate(booking, kind, blockType);
   if (endDate === null) return { error: 'The production end date is not valid.' };
-  if (!offsetsOk(booking.startTime, booking.endTime, endDate)) return { error: 'The start and finish times are not valid.' };
+  if (!offsetsOk(startTime, endTime, endDate)) return { error: 'The start and finish times are not valid.' };
   if (blockType !== 'booking' && kind !== 'production') {
     return { error: blockType === 'custom' ? 'Custom blocks belong on the production schedule.' : 'CIP blocks belong on the production schedule.' };
   }
@@ -159,10 +172,10 @@ function checkedBooking(input) {
     booking: {
       id: id,
       weekCommencing: monday,
-      day: booking.day,
+      day: day,
       category: booking.category,
-      startTime: booking.startTime,
-      endTime: booking.endTime,
+      startTime: startTime,
+      endTime: endTime,
       customer: kind === 'appointments' || special ? '' : clean(booking.customer, 500),
       product: kind === 'appointments' || special ? '' : clean(booking.product, 500),
       liquidCode: kind === 'appointments' || special ? '' : clean(booking.liquidCode, 80),
@@ -174,7 +187,8 @@ function checkedBooking(input) {
       freeText: blockType === 'custom' ? clean(booking.freeText, 2000) : (blockType === 'cip' ? schedule.cipKind(booking.freeText) : (special ? '' : details)),
       blockType: blockType,
       laneSpan: schedule.cleanLaneSpan(booking.category, booking.laneSpan, blockType),
-      endDate: endDate
+      endDate: endDate,
+      periods: usingPeriods ? periods : []
     }
   };
 }
@@ -242,6 +256,12 @@ async function loadYear(year) {
      FROM schedule_bookings
      WHERE (week_commencing >= $1::date AND week_commencing <= $2::date)
         OR (end_date IS NOT NULL AND end_date >= $1::date AND week_commencing <= $2::date)
+        OR EXISTS (
+          SELECT 1 FROM schedule_booking_days d
+          WHERE d.booking_id = schedule_bookings.id
+            AND d.period_date >= $1::date
+            AND d.period_date < ($2::date + 7)
+        )
      ORDER BY week_commencing, day, category, start_time, id`,
     [start, end]
   );
@@ -265,7 +285,7 @@ async function loadYear(year) {
     year: Number(year),
     start: start,
     end: end,
-    bookings: bookings.rows.map(mapBooking),
+    bookings: await attachPeriods(bookings.rows),
     dayNotes: notes.rows.map(mapNote),
     weeks: settings.rows.map(mapWeek),
     backup: await backupSummary()
@@ -278,6 +298,69 @@ async function applyOp(op, username) {
   if (op.type === 'note') return applyNote(op, username);
   if (op.type === 'week') return applyWeek(op, username);
   return { ok: false, error: 'The change is not a booking, note, or week setting.' };
+}
+
+function periodsPayload(booking) {
+  return JSON.stringify((booking.periods || []).map(function (period) {
+    return {
+      id: period.id,
+      period_date: period.date,
+      start_time: period.startTime,
+      end_time: period.endTime
+    };
+  }));
+}
+
+function withSavedPeriods(row, booking) {
+  const record = mapBooking(row);
+  if (booking.periods && booking.periods.length >= 2) record.periods = booking.periods.map(function (period) {
+    return { id: period.id, date: period.date, startTime: period.startTime, endTime: period.endTime };
+  });
+  return record;
+}
+
+async function serverBooking(id) {
+  const current = await run(`SELECT ${BOOKING_RETURN} FROM schedule_bookings WHERE id = $1`, [id]);
+  if (!current.rows.length) return null;
+  const days = await run(
+    `SELECT id, to_char(period_date, 'YYYY-MM-DD') AS period_date, start_time, end_time
+     FROM schedule_booking_days WHERE booking_id = $1 ORDER BY period_date, id`,
+    [id]
+  );
+  const record = mapBooking(current.rows[0]);
+  if (days.rows.length >= 2) {
+    record.periods = days.rows.map(function (day) {
+      return { id: day.id, date: day.period_date, startTime: day.start_time, endTime: day.end_time };
+    });
+  }
+  return record;
+}
+
+async function attachPeriods(rows) {
+  const bookings = rows.map(mapBooking).filter(Boolean);
+  if (!bookings.length) return [];
+  const days = await run(
+    `SELECT id, booking_id, to_char(period_date, 'YYYY-MM-DD') AS period_date, start_time, end_time
+     FROM schedule_booking_days
+     WHERE booking_id = ANY($1::text[])
+     ORDER BY period_date, id`,
+    [bookings.map(function (booking) { return booking.id; })]
+  );
+  const grouped = {};
+  days.rows.forEach(function (day) {
+    if (!grouped[day.booking_id]) grouped[day.booking_id] = [];
+    grouped[day.booking_id].push({
+      id: day.id,
+      date: day.period_date,
+      startTime: day.start_time,
+      endTime: day.end_time
+    });
+  });
+  bookings.forEach(function (booking) {
+    const periods = grouped[booking.id] || [];
+    if (periods.length >= 2) booking.periods = periods;
+  });
+  return bookings;
 }
 
 async function applyBooking(op, username) {
@@ -293,6 +376,7 @@ async function applyBooking(op, username) {
     booking.schedule, booking.freeText, booking.blockType, booking.laneSpan,
     booking.endDate || null
   ];
+  const periodsJson = periodsPayload(booking);
   if (!expected) {
     const inserted = await run(
       `WITH inserted AS (
@@ -305,31 +389,47 @@ async function applyBooking(op, username) {
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING ${BOOKING_RETURN}
+       ), new_days AS (
+         INSERT INTO schedule_booking_days (id, booking_id, period_date, start_time, end_time)
+         SELECT p.id, $1, p.period_date::date, p.start_time, p.end_time
+         FROM jsonb_to_recordset($20::jsonb) AS p(id text, period_date text, start_time text, end_time text)
+         WHERE EXISTS (SELECT 1 FROM inserted)
        ), bumped AS (
          UPDATE schedule_revision SET revision = revision + 1
          WHERE id = 1 AND EXISTS (SELECT 1 FROM inserted)
        ), queued AS (
          INSERT INTO schedule_backup_jobs (scope, week_commencing, status)
-         SELECT 'week', $2::date, 'pending'
+         SELECT 'week', weeks.week_value, 'pending'
+         FROM (
+           SELECT $2::date AS week_value
+           UNION
+           SELECT date_trunc('week', p.period_date::date)::date
+           FROM jsonb_to_recordset($20::jsonb) AS p(period_date text)
+           WHERE p.period_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+         ) weeks
          WHERE EXISTS (SELECT 1 FROM inserted)
            AND $15 = 'production'
+           AND weeks.week_value IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM schedule_backup_jobs
-             WHERE scope = 'week' AND week_commencing = $2::date AND status IN ('pending', 'failed')
+             WHERE scope = 'week' AND week_commencing = weeks.week_value AND status IN ('pending', 'failed')
            )
        )
        SELECT * FROM inserted`,
-      values
+      values.concat(periodsJson)
     );
     if (!wrote(inserted)) {
-      const current = await run(`SELECT ${BOOKING_RETURN} FROM schedule_bookings WHERE id = $1`, [booking.id]);
-      return { ok: false, conflict: true, type: 'booking', id: booking.id, server: mapBooking(current.rows[0]) };
+      return { ok: false, conflict: true, type: 'booking', id: booking.id, server: await serverBooking(booking.id) };
     }
-    return { ok: true, type: 'booking', action: 'upsert', id: booking.id, version: 1, record: mapBooking(inserted.rows[0]) };
+    return { ok: true, type: 'booking', action: 'upsert', id: booking.id, version: 1, record: withSavedPeriods(inserted.rows[0], booking) };
   }
   const updated = await run(
     `WITH old AS (
        SELECT week_commencing FROM schedule_bookings WHERE id = $1 AND version = $20 AND schedule_kind = $15
+     ), old_days AS (
+       SELECT date_trunc('week', period_date)::date AS week_value
+       FROM schedule_booking_days
+       WHERE booking_id = $1 AND EXISTS (SELECT 1 FROM old)
      ), updated AS (
        UPDATE schedule_bookings SET
          week_commencing = $2::date, day = $3, category = $4, start_time = $5, end_time = $6,
@@ -338,6 +438,16 @@ async function applyBooking(op, username) {
          lane_span = $18, end_date = $19::date, version = version + 1, updated_at = now(), updated_by = $14
        WHERE id = $1 AND version = $20 AND schedule_kind = $15
        RETURNING ${BOOKING_RETURN}
+     ), cleared AS (
+       DELETE FROM schedule_booking_days
+       WHERE booking_id = $1 AND EXISTS (SELECT 1 FROM updated)
+       RETURNING id
+     ), new_days AS (
+       INSERT INTO schedule_booking_days (id, booking_id, period_date, start_time, end_time)
+       SELECT p.id, $1, p.period_date::date, p.start_time, p.end_time
+       FROM jsonb_to_recordset($21::jsonb) AS p(id text, period_date text, start_time text, end_time text)
+       WHERE EXISTS (SELECT 1 FROM updated)
+         AND (SELECT count(*) FROM cleared) >= 0
      ), bumped AS (
        UPDATE schedule_revision SET revision = revision + 1
        WHERE id = 1 AND EXISTS (SELECT 1 FROM updated)
@@ -347,22 +457,28 @@ async function applyBooking(op, username) {
        FROM (
          SELECT week_commencing AS week_value FROM old
          UNION
+         SELECT week_value FROM old_days
+         UNION
          SELECT $2::date FROM updated
+         UNION
+         SELECT date_trunc('week', p.period_date::date)::date
+         FROM jsonb_to_recordset($21::jsonb) AS p(period_date text)
+         WHERE p.period_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
        ) weeks
        WHERE EXISTS (SELECT 1 FROM updated WHERE schedule_kind = 'production')
+         AND weeks.week_value IS NOT NULL
          AND NOT EXISTS (
            SELECT 1 FROM schedule_backup_jobs
            WHERE scope = 'week' AND week_commencing = weeks.week_value AND status IN ('pending', 'failed')
          )
      )
      SELECT * FROM updated`,
-    values.concat(expected)
+    values.concat(expected, periodsJson)
   );
   if (!wrote(updated)) {
-    const current = await run(`SELECT ${BOOKING_RETURN} FROM schedule_bookings WHERE id = $1`, [booking.id]);
-    return { ok: false, conflict: true, type: 'booking', id: booking.id, server: mapBooking(current.rows[0]) };
+    return { ok: false, conflict: true, type: 'booking', id: booking.id, server: await serverBooking(booking.id) };
   }
-  return { ok: true, type: 'booking', action: 'upsert', id: booking.id, version: Number(updated.rows[0].version), record: mapBooking(updated.rows[0]) };
+  return { ok: true, type: 'booking', action: 'upsert', id: booking.id, version: Number(updated.rows[0].version), record: withSavedPeriods(updated.rows[0], booking) };
 }
 
 async function deleteBooking(op, username) {
@@ -374,20 +490,32 @@ async function deleteBooking(op, username) {
   const removed = await run(
     `WITH old AS (
        SELECT week_commencing, schedule_kind FROM schedule_bookings WHERE id = $1 AND version = $2
+     ), old_days AS (
+       SELECT date_trunc('week', period_date)::date AS week_value
+       FROM schedule_booking_days
+       WHERE booking_id = $1 AND EXISTS (SELECT 1 FROM old)
      ), removed AS (
-       DELETE FROM schedule_bookings WHERE id = $1 AND version = $2
+       DELETE FROM schedule_bookings
+       WHERE id = $1 AND version = $2
+         AND (SELECT count(*) FROM old_days) >= 0
        RETURNING id
      ), bumped AS (
        UPDATE schedule_revision SET revision = revision + 1
        WHERE id = 1 AND EXISTS (SELECT 1 FROM removed)
      ), queued AS (
        INSERT INTO schedule_backup_jobs (scope, week_commencing, status)
-       SELECT 'week', old.week_commencing, 'pending' FROM old
+       SELECT 'week', weeks.week_value, 'pending'
+       FROM (
+         SELECT old.week_commencing AS week_value FROM old
+         UNION
+         SELECT week_value FROM old_days
+       ) weeks
        WHERE EXISTS (SELECT 1 FROM removed)
-         AND old.schedule_kind = 'production'
+         AND EXISTS (SELECT 1 FROM old WHERE schedule_kind = 'production')
+         AND weeks.week_value IS NOT NULL
          AND NOT EXISTS (
            SELECT 1 FROM schedule_backup_jobs
-           WHERE scope = 'week' AND week_commencing = old.week_commencing AND status IN ('pending', 'failed')
+           WHERE scope = 'week' AND week_commencing = weeks.week_value AND status IN ('pending', 'failed')
          )
      )
      SELECT id FROM removed`,
@@ -396,7 +524,7 @@ async function deleteBooking(op, username) {
   if (wrote(removed)) return { ok: true, type: 'booking', action: 'delete', id: id, version: expected };
   const current = await run(`SELECT ${BOOKING_RETURN} FROM schedule_bookings WHERE id = $1`, [id]);
   if (!current.rows.length) return { ok: true, type: 'booking', action: 'delete', id: id, missing: true };
-  return { ok: false, conflict: true, type: 'booking', id: id, server: mapBooking(current.rows[0]) };
+  return { ok: false, conflict: true, type: 'booking', id: id, server: await serverBooking(id) };
 }
 
 async function applyNote(op, username) {
@@ -715,8 +843,23 @@ async function readWeek(db, week) {
   const revision = await db.pool.query('SELECT revision FROM schedule_revision WHERE id = 1');
   const bookings = await db.pool.query(
     `SELECT ${BOOKING_RETURN} FROM schedule_bookings
-     WHERE week_commencing = $1::date AND schedule_kind = 'production'
+     WHERE schedule_kind = 'production'
        AND block_type = 'booking'
+       AND (
+         week_commencing = $1::date
+         OR (
+           end_date IS NOT NULL
+           AND week_commencing <= $1::date
+           AND end_date >= $1::date
+           AND end_date < ($1::date + 7)
+         )
+         OR EXISTS (
+           SELECT 1 FROM schedule_booking_days d
+           WHERE d.booking_id = schedule_bookings.id
+             AND d.period_date >= $1::date
+             AND d.period_date < ($1::date + 7)
+         )
+       )
      ORDER BY day, category, start_time, id`,
     [week]
   );
@@ -736,7 +879,7 @@ async function readWeek(db, week) {
   return {
     weekCommencing: week,
     revision: Number(revision.rows[0] && revision.rows[0].revision) || 0,
-    bookings: bookings.rows.map(mapBooking),
+    bookings: await attachPeriods(bookings.rows),
     dayNotes: notes.rows.map(mapNote),
     week: settings.rowCount ? mapWeek(settings.rows[0]) : {
       weekCommencing: week, nightShift: false, saturday: false, version: 0
@@ -765,7 +908,7 @@ async function readAll(db) {
   );
   return {
     revision: Number(revision.rows[0] && revision.rows[0].revision) || 0,
-    bookings: bookings.rows.map(mapBooking),
+    bookings: await attachPeriods(bookings.rows),
     dayNotes: notes.rows.map(mapNote),
     weeks: settings.rows.map(mapWeek)
   };
