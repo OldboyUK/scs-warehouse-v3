@@ -1013,16 +1013,24 @@
 
 .sch-span-day {
   display: grid;
-  grid-template-columns: 1.4fr 0.8fr 0.8fr;
+  grid-template-columns: 3.4rem minmax(0, 1.05fr) minmax(0, 0.72fr) minmax(0, 0.72fr);
   gap: 8px;
   align-items: end;
   margin-top: 10px;
 }
 
 .sch-span-day h3 {
-  grid-column: 1 / -1;
   margin: 0;
+  padding-bottom: 9px;
   font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.schedule-app .sch-modal .sch-span-day input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 2px;
 }
 
 .schedule-app .sch-modal .sch-span-day label {
@@ -2419,9 +2427,13 @@ html[data-theme="light"] .schedule-app .sch-recur-toggle input:checked {
 
 @media (max-width: 520px) {
   .sch-pair-product,
-  .sch-pair-pack,
-  .sch-span-day {
+  .sch-pair-pack {
     grid-template-columns: 1fr;
+  }
+
+  .sch-span-day {
+    grid-template-columns: 2.8rem minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
+    gap: 6px;
   }
 }
 

@@ -1121,14 +1121,6 @@
     return view === 'production' && editorBlockType !== 'cip' && editorBlockType !== 'custom';
   }
 
-  function ukSlash(iso) {
-    var date = data.parseISODate(iso);
-    if (!date) return '';
-    var day = date.getDate();
-    var month = date.getMonth() + 1;
-    return (day < 10 ? '0' : '') + day + '/' + (month < 10 ? '0' : '') + month + '/' + date.getFullYear();
-  }
-
   function paintProductionDate(iso) {
     if (!editorDateWrap) return;
     var show = productionDateActive();
@@ -1136,7 +1128,7 @@
     if (!show) return;
     editorDate.value = iso || '';
     var day = iso ? data.dayIdFor(iso) : '';
-    editorDateDay.textContent = day ? (dayLabel(day) + ' \u2013 ' + ukSlash(iso)) : '';
+    editorDateDay.textContent = day ? dayLabel(day) : '';
   }
 
   function rememberedProductionDate() {
