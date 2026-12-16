@@ -35,6 +35,9 @@
   var editorProduct = document.getElementById('editorProduct');
   var editorLiquid = document.getElementById('editorLiquid');
   var editorFormat = document.getElementById('editorFormat');
+  var editorDate = document.getElementById('editorDate');
+  var editorDateDay = document.getElementById('editorDateDay');
+  var editorDateWrap = document.getElementById('editorDateWrap');
   var editorFree = document.getElementById('editorFree');
   var editorFreeLabel = document.getElementById('editorFreeLabel');
   var editorAllDayWrap = document.getElementById('editorAllDayWrap');
@@ -973,11 +976,17 @@
       volume: editorSnapshot.volume,
       legacyText: editorSnapshot.legacyText,
       backgroundColour: editorSnapshot.backgroundColour,
+      weekCommencing: editorSnapshot.weekCommencing,
       laneSpan: editorSnapshot.laneSpan,
       endDate: editorSnapshot.endDate || '',
       freeText: editorSnapshot.freeText || ''
     });
-    if (restored) placeBlock(restored);
+    if (restored) {
+      removeBlockNodes(restored.id);
+      attachBlock(restored);
+      markBlockChrome(restored.id);
+      paintConflicts();
+    }
   }
 
   function dismissEditor() {
@@ -1032,7 +1041,9 @@
     var interval = Number(editorRecurEvery.value);
     if (!Number.isInteger(interval) || interval < 1 || interval > 20) return null;
     if (!data.parseISODate(editorRecurUntil.value)) return null;
-    return data.recurrenceDates(data.blockDate(draft.weekCommencing, draft.day), interval, editorRecurUntil.value);
+    var start = editorStartDate();
+    if (!data.dayIdFor(start)) return null;
+    return data.recurrenceDates(start, interval, editorRecurUntil.value);
   }
 
   function recurrenceProblem() {
@@ -1074,7 +1085,85 @@
     }
   }
 
+  function productionDateActive() {
+    return view === 'production' && editorBlockType !== 'cip' && editorBlockType !== 'custom';
+  }
+
+  function ukSlash(iso) {
+    var date = data.parseISODate(iso);
+    if (!date) return '';
+    var day = date.getDate();
+    var month = date.getMonth() + 1;
+    return (day < 10 ? '0' : '') + day + '/' + (month < 10 ? '0' : '') + month + '/' + date.getFullYear();
+  }
+
+  function paintProductionDate(iso) {
+    if (!editorDateWrap) return;
+    var show = productionDateActive();
+    editorDateWrap.hidden = !show;
+    if (!show) return;
+    editorDate.value = iso || '';
+    var day = iso ? data.dayIdFor(iso) : '';
+    editorDateDay.textContent = day ? (dayLabel(day) + ' \u2013 ' + ukSlash(iso)) : '';
+  }
+
+  function rememberedProductionDate() {
+    if (draft) return data.blockDate(draft.weekCommencing, draft.day);
+    if (editingId) {
+      var block = data.getBlock(editingId);
+      if (block) return data.blockDate(block.weekCommencing, block.day);
+    }
+    return '';
+  }
+
+  function applyProductionDate(iso) {
+    var parsed = data.parseISODate(iso);
+    var day = parsed ? data.dayIdFor(iso) : '';
+    if (!parsed || !day) {
+      showFormError('Choose a Monday to Saturday production date.');
+      paintProductionDate(rememberedProductionDate());
+      refreshSubmit();
+      return;
+    }
+    var week = data.mondayISO(parsed);
+    if (draft) {
+      draft.day = day;
+      draft.weekCommencing = week;
+    } else if (editingId && editorMode === 'edit') {
+      var previous = data.getBlock(editingId);
+      var nights = previous ? data.blockWeeks(previous) : [];
+      var updated = data.updateBlock(editingId, {
+        day: day,
+        weekCommencing: week,
+        endDate: chosenEndDate()
+      });
+      if (updated) {
+        removeBlockNodes(updated.id);
+        attachBlock(updated);
+        markBlockChrome(updated.id);
+        data.blockWeeks(updated).forEach(function (item) {
+          if (nights.indexOf(item) === -1) nights.push(item);
+        });
+        nights.forEach(releaseNight);
+        paintConflicts();
+      }
+    }
+    editorLane.textContent = weekHeading(week) + ' \u00b7 ' + dayLabel(day) + ' \u00b7 ' + categoryLabel(editorCategory);
+    if (editorError.textContent === 'Choose a Monday to Saturday production date.') showFormError('');
+    paintProductionDate(iso);
+    var timing = draft || (editingId ? data.getBlock(editingId) : null);
+    if (timing) refreshDuration(timing);
+    refreshSubmit();
+  }
+
+  function showBookingWeek(week) {
+    var info = data.productionInfo(week);
+    if (!info || availableYears().indexOf(info.year) === -1) return;
+    if (String(yearSelect.value) !== String(info.year)) showYear(info.year, week, true);
+  }
+
   function editorStartDate() {
+    if (productionDateActive() && editorDate && data.dayIdFor(editorDate.value)) return editorDate.value;
     if (draft) return data.blockDate(draft.weekCommencing, draft.day);
     if (!editingId) return '';
     var block = data.getBlock(editingId);
@@ -1129,6 +1218,7 @@
     if (editorBlockType === 'cip') return true;
     if (editorBlockType === 'custom') return String(editorFree.value || '').trim().length > 0;
     if (view === 'appointments') return String(editorDetails.value || '').trim().length > 0;
+    if (productionDateActive() && !data.dayIdFor(editorDate.value)) return false;
     if (spanProblem() || recurrenceProblem()) return false;
     return products.ready() &&
       !!canonicalCustomer(editorCustomer.value) &&
@@ -1397,7 +1487,13 @@
       startOffset: Number(editorStart.value),
       endOffset: Number(editorEnd.value)
     };
-    if (view === 'production') patch.endDate = chosenEndDate();
+    if (view === 'production') {
+      patch.endDate = chosenEndDate();
+      if (productionDateActive() && data.dayIdFor(editorDate.value)) {
+        patch.day = data.dayIdFor(editorDate.value);
+        patch.weekCommencing = data.mondayISO(data.parseISODate(editorDate.value));
+      }
+    }
     return patch;
   }
 
@@ -1468,8 +1564,10 @@
     });
     paintConflicts();
     var series = made.slice();
+    var firstWeek = plan.weekCommencing;
     draft = null;
     closeEditor();
+    showBookingWeek(firstWeek);
     return reportSeries(series);
   }
 
@@ -1501,6 +1599,7 @@
     production.appendChild(recurRow('Product', plan.match.product));
     production.appendChild(recurRow('Liquid Code', plan.match.liquidCode));
     production.appendChild(recurRow('Packing Format', plan.packingFormat));
+    production.appendChild(recurRow('Production date', spokenDate(plan.startDate)));
     production.appendChild(recurRow('Volume', data.formatVolume(plan.volume)));
     production.appendChild(recurRow('Production lane', categoryLabel(plan.category)));
     production.appendChild(recurRow('Production day', dayLabel(plan.day)));
@@ -1552,7 +1651,8 @@
       dates: dates.slice(),
       match: { customer: match.customer, product: match.product, liquidCode: match.liquidCode },
       volume: volume,
-      day: draft.day,
+      day: data.dayIdFor(editorStartDate()) || draft.day,
+      weekCommencing: data.mondayISO(data.parseISODate(editorStartDate())) || draft.weekCommencing,
       category: draft.category,
       startOffset: Number(editorStart.value),
       endOffset: Number(editorEnd.value),
@@ -1666,8 +1766,14 @@
         openRecurConfirm(match, volume);
         return;
       }
+      var bookedDay = draft.day;
+      var bookedWeek = draft.weekCommencing;
+      if (view === 'production' && data.dayIdFor(editorStartDate())) {
+        bookedDay = data.dayIdFor(editorStartDate());
+        bookedWeek = data.mondayISO(data.parseISODate(editorStartDate()));
+      }
       var created = data.addBlock({
-        day: draft.day,
+        day: bookedDay,
         category: draft.category,
         startOffset: Number(editorStart.value),
         endOffset: Number(editorEnd.value),
@@ -1679,7 +1785,7 @@
         freeText: view === 'appointments' ? editorDetails.value : (view === 'blending' ? editorFree.value : ''),
         volume: view === 'appointments' ? null : volume,
         schedule: view,
-        weekCommencing: draft.weekCommencing,
+        weekCommencing: bookedWeek,
         endDate: view === 'production' ? chosenEndDate() : ''
       });
       if (!created) {
@@ -1690,8 +1796,10 @@
       data.persist('block');
       data.blockWeeks(created).forEach(releaseNight);
       data.blockWeeks(created).forEach(function (week) { paintSaturday(boardFor(week)); });
+      var createdWeek = created.weekCommencing;
       draft = null;
       closeEditor();
+      if (view === 'production') showBookingWeek(createdWeek);
       return;
     }
     if (!editingId) return;
@@ -1706,7 +1814,9 @@
     }
     data.persist('block');
     nights.forEach(releaseNight);
+    var savedWeek = updated ? updated.weekCommencing : '';
     closeEditor();
+    if (view === 'production') showBookingWeek(savedWeek);
   }
 
   function setEditorMode(mode) {
@@ -1777,6 +1887,7 @@
       }
     }
     editorDetails.value = view === 'appointments' ? (block.freeText || '') : '';
+    paintProductionDate(data.blockDate(block.weekCommencing, block.day));
     editorVolume.value = block.volume == null ? '' : String(block.volume);
     fillStartOptions(block.startOffset);
     fillEndOptions(block.startOffset, block.endOffset);
@@ -1795,6 +1906,9 @@
   function openCreate(day, category, hour, week) {
     if (editorMode === 'edit') dismissEditor();
     else if (editorMode === 'add') closeEditor();
+    editorBlockType = '';
+    editorCard.classList.remove('is-cip');
+    editorCard.classList.remove('is-custom');
     editorCategory = category;
     draft = {
       day: day,
@@ -1820,6 +1934,7 @@
     editorVolume.value = '';
     fillStartOptions(draft.startOffset);
     fillEndOptions(draft.startOffset, draft.endOffset);
+    paintProductionDate(data.blockDate(draft.weekCommencing, draft.day));
     refreshDuration(draft);
     markSwatch(draft.backgroundColour);
     filling = false;
@@ -2276,7 +2391,9 @@
     var current = data.productionInfo(data.mondayISO(new Date()));
     var years = {};
     var year;
-    for (year = current.year - 1; year <= current.year + 2; year++) years[year] = true;
+    for (year = current.year - 1; year <= current.year + 2; year++) {
+      if (year !== 2025) years[year] = true;
+    }
     data.getState().blocks.forEach(function (block) {
       var info = data.productionInfo(block.weekCommencing);
       if (info && info.year !== 2025) years[info.year] = true;
@@ -2425,9 +2542,15 @@
     paintWeekSteps(iso);
   }
 
-  function paintWeekSteps() {
+  function paintWeekSteps(iso) {
     if (!weekPrev || !weekNext) return;
-    weekPrev.disabled = false;
+    var year = Number(yearSelect.value) || data.loadedYear();
+    var weeks = data.productionWeeks(year);
+    var index = -1;
+    for (var i = 0; i < weeks.length; i++) {
+      if (weeks[i].weekCommencing === iso) index = i;
+    }
+    weekPrev.disabled = index <= 0 && year - 1 === 2025;
     weekNext.disabled = false;
   }
 
@@ -2444,6 +2567,7 @@
     var next = weeks[index + delta];
     if (!next) {
       var neighbourYear = year + (delta < 0 ? -1 : 1);
+      if (neighbourYear === 2025) return;
       var neighbour = data.productionWeeks(neighbourYear);
       next = delta < 0 ? neighbour[neighbour.length - 1] : neighbour[0];
       if (!next) return;
@@ -2945,6 +3069,11 @@
       if (filling) return;
       applyLiquid();
       refreshSubmit();
+    });
+
+    if (editorDate) editorDate.addEventListener('change', function () {
+      if (filling || !productionDateActive()) return;
+      applyProductionDate(editorDate.value);
     });
 
     editorFormat.addEventListener('change', function () {
