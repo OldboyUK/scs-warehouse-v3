@@ -256,30 +256,66 @@
     return day === 0 ? 7 : day;
   }
 
-  // Excel / Google Sheets WEEKNUM(date, 2): weeks start on Monday, and the
-  // week containing 1 January is week 1 of that date's calendar year.
-  // Not ISO week numbering. A Monday in late December can still be week 53
-  // of its own calendar year; production weeks below do not use that result
-  // when the Monday–Sunday period contains 1 January of the next year.
+  // ISO 8601: Monday–Sunday, and week 1 is the week containing 4 January.
+  // The Thursday of a week decides its ISO week-year, so late December can
+  // belong to week 1 of the next year and early January can belong to week
+  // 52 or 53 of the previous year.
+  function isoWeekOneMonday(year) {
+    var jan4 = new Date(year, 0, 4);
+    return new Date(year, 0, 4 - (weekdayMonday(jan4) - 1));
+  }
+
+  function isoWeekParts(date) {
+    var local = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    var thursday = new Date(local.getFullYear(), local.getMonth(), local.getDate() + (4 - weekdayMonday(local)));
+    var isoYear = thursday.getFullYear();
+    var start = isoWeekOneMonday(isoYear);
+    var diff = Math.round((thursday.getTime() - start.getTime()) / 86400000);
+    return { year: isoYear, week: Math.floor(diff / 7) + 1 };
+  }
+
   function weekNumber(date) {
-    var jan1 = new Date(date.getFullYear(), 0, 1);
-    var diff = Math.round((date - jan1) / 86400000);
-    return Math.floor((diff + weekdayMonday(jan1) - 1) / 7) + 1;
+    return isoWeekParts(date).week;
   }
 
-  function weekOneMonday(year) {
-    return parseISODate(mondayISO(new Date(year, 0, 1)));
-  }
-
-  // Production year Y begins on the Monday of the week that contains
-  // 1 January Y, even when that Monday is in December of Y - 1.
-  // Weeks then run until the Monday before week 01 of Y + 1.
   function productionInfo(iso) {
     var monday = parseISODate(canonicalWeek(iso) || iso);
     if (!monday) return null;
+    var parts = isoWeekParts(monday);
+    var weekCommencing = mondayISO(monday);
+    return {
+      year: parts.year,
+      week: parts.week,
+      weekCommencing: weekCommencing,
+      suffix: runSuffixFor(weekCommencing)
+    };
+  }
+
+  function productionWeeks(year) {
+    var start = isoWeekOneMonday(year);
+    var next = isoWeekOneMonday(year + 1);
+    var count = Math.round((next.getTime() - start.getTime()) / 86400000 / 7);
+    var weeks = [];
+    for (var index = 0; index < count; index++) {
+      var monday = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (index * 7));
+      var info = productionInfo(mondayISO(monday));
+      if (info && info.year === year) weeks.push(info);
+    }
+    return weeks;
+  }
+
+  // The run suffix keeps the previous production-week numbering. It is not
+  // the ISO week shown in the schedule navigation.
+  function runWeekOneMonday(year) {
+    return parseISODate(mondayISO(new Date(year, 0, 1)));
+  }
+
+  function runSuffixFor(iso) {
+    var monday = parseISODate(canonicalWeek(iso) || iso);
+    if (!monday) return '';
     var calendarYear = monday.getFullYear();
-    var startThis = weekOneMonday(calendarYear);
-    var startNext = weekOneMonday(calendarYear + 1);
+    var startThis = runWeekOneMonday(calendarYear);
+    var startNext = runWeekOneMonday(calendarYear + 1);
     var productionYear;
     var start;
     if (monday.getTime() >= startNext.getTime()) {
@@ -290,34 +326,11 @@
       start = startThis;
     } else {
       productionYear = calendarYear - 1;
-      start = weekOneMonday(calendarYear - 1);
+      start = runWeekOneMonday(calendarYear - 1);
     }
     var diff = Math.round((monday.getTime() - start.getTime()) / 86400000);
     var week = Math.floor(diff / 7) + 1;
-    return {
-      year: productionYear,
-      week: week,
-      weekCommencing: mondayISO(monday),
-      suffix: String(productionYear).slice(-1) + (week < 10 ? '0' : '') + week
-    };
-  }
-
-  function productionWeeks(year) {
-    var start = weekOneMonday(year);
-    var next = weekOneMonday(year + 1);
-    var count = Math.round((next.getTime() - start.getTime()) / 86400000 / 7);
-    var weeks = [];
-    for (var index = 0; index < count; index++) {
-      var monday = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (index * 7));
-      var info = productionInfo(mondayISO(monday));
-      if (info) weeks.push(info);
-    }
-    return weeks;
-  }
-
-  function runSuffixFor(iso) {
-    var info = productionInfo(iso);
-    return info ? info.suffix : '';
+    return String(productionYear).slice(-1) + (week < 10 ? '0' : '') + week;
   }
 
   function blankState() {

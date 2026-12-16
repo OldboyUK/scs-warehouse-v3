@@ -136,7 +136,8 @@
     var info = data.productionInfo(iso);
     if (!info) return '';
     var monday = data.parseISODate(info.weekCommencing);
-    return 'Week ' + info.week + ' (W/C ' + ukDate(monday) + ')';
+    var number = info.week < 10 ? '0' + info.week : String(info.week);
+    return 'Week ' + number + ' (W/C ' + ukDate(monday) + ')';
   }
 
   function blockElement(id) {
@@ -2275,9 +2276,7 @@
     var current = data.productionInfo(data.mondayISO(new Date()));
     var years = {};
     var year;
-    for (year = current.year - 1; year <= current.year + 2; year++) {
-      if (year !== 2025) years[year] = true;
-    }
+    for (year = current.year - 1; year <= current.year + 2; year++) years[year] = true;
     data.getState().blocks.forEach(function (block) {
       var info = data.productionInfo(block.weekCommencing);
       if (info && info.year !== 2025) years[info.year] = true;
@@ -2299,10 +2298,9 @@
   function fillWeekJump(year, selected) {
     weekJump.innerHTML = '';
     data.productionWeeks(year).forEach(function (info) {
-      var monday = data.parseISODate(info.weekCommencing);
       var option = document.createElement('option');
       option.value = info.weekCommencing;
-      option.textContent = 'Week ' + info.week + ' (W/C ' + ukDate(monday) + ')';
+      option.textContent = weekHeading(info.weekCommencing);
       weekJump.appendChild(option);
     });
     if (selected) weekJump.value = selected;
@@ -2427,27 +2425,31 @@
     paintWeekSteps(iso);
   }
 
-  function paintWeekSteps(iso) {
+  function paintWeekSteps() {
     if (!weekPrev || !weekNext) return;
-    var weeks = data.productionWeeks(Number(yearSelect.value) || data.loadedYear());
-    var index = -1;
-    for (var i = 0; i < weeks.length; i++) {
-      if (weeks[i].weekCommencing === iso) index = i;
-    }
-    weekPrev.disabled = index <= 0;
-    weekNext.disabled = index < 0 || index >= weeks.length - 1;
+    weekPrev.disabled = false;
+    weekNext.disabled = false;
   }
 
   function stepWeek(delta) {
     if (navigating) return;
-    var weeks = data.productionWeeks(Number(yearSelect.value));
+    var year = Number(yearSelect.value);
+    var weeks = data.productionWeeks(year);
     var iso = data.getState().weekCommencing;
     var index = -1;
     for (var i = 0; i < weeks.length; i++) {
       if (weeks[i].weekCommencing === iso) index = i;
     }
+    if (index < 0) return;
     var next = weeks[index + delta];
-    if (!next) return;
+    if (!next) {
+      var neighbourYear = year + (delta < 0 ? -1 : 1);
+      var neighbour = data.productionWeeks(neighbourYear);
+      next = delta < 0 ? neighbour[neighbour.length - 1] : neighbour[0];
+      if (!next) return;
+      showYear(neighbourYear, next.weekCommencing, true);
+      return;
+    }
     if (weekJump.value !== next.weekCommencing) weekJump.value = next.weekCommencing;
     data.setMeta({ weekCommencing: next.weekCommencing });
     runSuffix.value = data.runSuffixFor(next.weekCommencing);

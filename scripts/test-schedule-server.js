@@ -397,10 +397,16 @@ assert.deepStrictEqual(scheduleData.recurrenceDates('2026-12-09', 2, '2027-01-06
 ]);
 var yearEnd = scheduleData.productionInfo('2026-12-28');
 var nextYear = scheduleData.productionInfo('2027-01-04');
-assert.strictEqual(yearEnd.year, 2027);
-assert.strictEqual(yearEnd.week, 1);
+assert.strictEqual(yearEnd.year, 2026);
+assert.strictEqual(yearEnd.week, 53);
+assert.strictEqual(yearEnd.weekCommencing, '2026-12-28');
 assert.strictEqual(nextYear.year, 2027);
-assert.strictEqual(nextYear.week, 2);
+assert.strictEqual(nextYear.week, 1);
+assert.strictEqual(nextYear.weekCommencing, '2027-01-04');
+assert.strictEqual(yearEnd.suffix, '701');
+assert.strictEqual(nextYear.suffix, '702');
+assert.strictEqual(scheduleData.runSuffixFor('2026-12-28'), '701');
+assert.strictEqual(scheduleData.runSuffixFor('2027-01-04'), '702');
 assert.strictEqual(scheduleData.mondayISO(scheduleData.parseISODate('2027-01-06')), '2027-01-04');
 
 var singleSegments = scheduleData.blockSegments({
@@ -445,7 +451,39 @@ assert.deepStrictEqual(acrossWeek.map(function (segment) {
   return segment.weekCommencing + ':' + segment.day;
 }), ['2026-12-21:saturday', '2026-12-28:monday']);
 assert.strictEqual(scheduleData.productionInfo('2026-12-21').year, 2026);
-assert.strictEqual(scheduleData.productionInfo('2026-12-28').year, 2027);
+assert.strictEqual(scheduleData.productionInfo('2026-12-21').week, 52);
+assert.strictEqual(scheduleData.productionInfo('2026-12-28').year, 2026);
+assert.strictEqual(scheduleData.productionInfo('2026-12-28').week, 53);
+
+var isoExamples = [
+  ['2025-12-29', 2026, 1],
+  ['2026-01-01', 2026, 1],
+  ['2026-01-04', 2026, 1],
+  ['2026-01-05', 2026, 2],
+  ['2026-12-28', 2026, 53],
+  ['2026-12-31', 2026, 53],
+  ['2027-01-01', 2026, 53],
+  ['2027-01-04', 2027, 1]
+];
+isoExamples.forEach(function (example) {
+  var info = scheduleData.productionInfo(example[0]);
+  assert.strictEqual(info.year, example[1], example[0] + ' uses ISO week-year ' + example[1]);
+  assert.strictEqual(info.week, example[2], example[0] + ' uses ISO week ' + example[2]);
+  assert.strictEqual(scheduleData.weekNumber(scheduleData.parseISODate(example[0])), example[2], example[0] + ' week number');
+});
+var weeks2025 = scheduleData.productionWeeks(2025);
+var weeks2026 = scheduleData.productionWeeks(2026);
+var weeks2027 = scheduleData.productionWeeks(2027);
+assert.strictEqual(weeks2025.length, 52);
+assert.strictEqual(weeks2026.length, 53);
+assert.strictEqual(weeks2027.length, 52);
+assert.strictEqual(weeks2026[0].weekCommencing, '2025-12-29');
+assert.strictEqual(weeks2026[0].week, 1);
+assert.strictEqual(weeks2026[52].weekCommencing, '2026-12-28');
+assert.strictEqual(weeks2026[52].week, 53);
+assert.strictEqual(weeks2027[0].weekCommencing, '2027-01-04');
+assert.strictEqual(weeks2027[0].week, 1);
+assert.strictEqual(weeks2026[52].suffix, scheduleData.runSuffixFor('2026-12-28'));
 assert.deepStrictEqual(scheduleData.blockWeeks({
   weekCommencing: '2026-12-21', day: 'saturday', startOffset: 60, endOffset: 780,
   endDate: '2026-12-28', schedule: 'production', blockType: 'booking'
